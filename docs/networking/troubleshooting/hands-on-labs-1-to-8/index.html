@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hands-on labs 1 to 8 · garden</title>
+<meta name="description" content="Eight practical exercises, from inspecting a local socket to capturing packets with tcpdump, with every command.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/troubleshooting/hands-on-labs-1-to-8/">
+<meta property="og:title" content="Hands-on labs 1 to 8">
+<meta property="og:description" content="Eight practical exercises, from inspecting a local socket to capturing packets with tcpdump, with every command.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/troubleshooting/hands-on-labs-1-to-8/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><a href="/docs/networking/troubleshooting/">Troubleshooting and labs</a><i>/</i><span>Hands-on labs 1 to 8</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>12 min read</span></div><h1>Hands-on labs 1 to 8</h1><p class="lede">Eight practical exercises, from inspecting a local socket to capturing packets with tcpdump, with every command.</p><div class="meta"><span>Tended 11 Dec 2026</span></div></header>
+<div class="prose"><h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<p>Theoretical knowledge of networking without hands-on empirical experimentation creates fragile engineering skills. When an engineer understands protocol specifications on paper but has never observed an active TCP three-way handshake in <code>tcpdump</code>, analyzed a stateful firewall drop in <code>nftables</code>, or diagnosed an accept queue overflow in <code>ss</code>, production outages result in prolonged confusion and misdiagnoses.</p>
+<p>Naive approaches to networking labs typically fail because:</p>
+<ol>
+<li><strong>Uncontrolled Testing Environments</strong>: Running tests on production networks or unmonitored subnets where external traffic, dynamic DHCP leases, or corporate proxies inject noise into packet captures and routing tables.</li>
+<li><strong>Surface-Level Verification</strong>: Believing a service is operational simply because a browser renders a page, without inspecting the underlying socket state, interface binding address, or connection tracking entry.</li>
+<li><strong>Ignoring Error Telemetry</strong>: Dismissing connection timeouts and resets without correlating them to kernel netlink diagnostics, firewall reject actions, or ARP neighbor cache states.</li>
+</ol>
+<p>This document provides eight complete, self-contained, hands-on laboratory runbooks covering core networking, socket binding, LAN routing, hardened SSH administration, firewall configuration, mesh VPN performance, systematic failure triage, and low-level packet capture.</p>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                      LABORATORY RUNBOOK CURRICULUM                          |
++-----------------------------------------------------------------------------+
+
+  Lab 1: Localhost Service Inspection &amp; Socket Lifecycle (`python3`, `ss`, `curl`)
+  Lab 2: Cross-Device LAN Communication &amp; Client Isolation (`ip`, `ss`, `curl`)
+  Lab 3: Port Scanning &amp; Socket Fingerprinting (`nmap`, `ss`, `nftables`)
+  Lab 4: Hardened SSH Remote Administration (Android Termux to NixOS)
+  Lab 5: Stateful Firewall Policy Enforcement (`nftables`, `nmap`, `curl`)
+  Lab 6: LAN vs Encrypted Mesh VPN Performance (`ping`, `traceroute`, `tailscale`)
+  Lab 7: Systematic Network Failure Triage (Simulated multi-tier outage)
+  Lab 8: Low-Level Packet Capture &amp; Frame Dissection (`tcpdump`, Wireshark)
+</code></pre>
+<h2 id="laboratory-projects-1-to-8-complete-execution-runbooks">Laboratory Projects 1 to 8: Complete Execution Runbooks</h2>
+<h3 id="project-1-localhost-service-inspection-and-socket-lifecycle">Project 1: Localhost Service Inspection and Socket Lifecycle</h3>
+<h4 id="objective">Objective</h4>
+<p>Observe the end-to-end lifecycle of a TCP listening socket: process creation, kernel socket binding, accept queue inspection, client connection, and socket teardown.</p>
+<h4 id="prerequisites">Prerequisites</h4>
+<p>Linux terminal with Python 3, <code>ss</code>, and <code>curl</code> installed.</p>
+<h4 id="step-by-step-execution">Step-by-Step Execution</h4>
+<ol>
+<li><strong>Spawn an unprivileged HTTP service</strong>:
+Open Terminal 1 and start a Python web server bound to port 8000:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">python3</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -m</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> http.server</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 8000</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --bind</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 127.0.0.1</span></span>
+<span class="line"></span></code></pre></li>
+<li><strong>Inspect the listening socket in kernel space</strong>:
+Open Terminal 2 and query the socket table:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ss</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -tulpn</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> |</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> grep</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ':8000'</span></span>
+<span class="line"></span></code></pre><strong>Expected Output</strong>:<pre class="code"><code>tcp   LISTEN 0      128    127.0.0.1:8000   0.0.0.0:*   users:((&quot;python3&quot;,pid=14230,fd=3))
+</code></pre>
+<em>Explanation</em>: The socket is in state <code>LISTEN</code>. <code>Recv-Q</code> is 0 (no unhandled connections in accept queue), <code>Send-Q</code> is 128 (maximum queue backlog). Local address is strictly <code>127.0.0.1</code>, meaning the kernel will discard any inbound packets arriving on external interfaces.</li>
+<li><strong>Execute an HTTP request</strong>:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">curl</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -i</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> http://127.0.0.1:8000/</span></span>
+<span class="line"></span></code></pre><strong>Expected Output</strong>:<pre class="code"><code>HTTP/1.0 200 OK
+Server: BaseHTTP/0.6 Python/3.12.3
+Date: Mon, 19 Oct 2026 07:15:00 GMT
+Content-Type: text/html; charset=utf-8
+...
+</code></pre>
+</li>
+<li><strong>Terminate the service and verify socket cleanup</strong>:
+Press <code>Ctrl+C</code> in Terminal 1. Immediately re-run <code>ss -tulpn | grep ':8000'</code> in Terminal 2. The output is completely empty; the kernel has unbound port 8000 and freed file descriptor 3.</li>
+</ol>
+<h4 id="what-could-go-wrong-and-mitigation">What Could Go Wrong &amp; Mitigation</h4>
+<ul>
+<li><em>Error</em>: <code>OSError: [Errno 98] Address already in use</code>.</li>
+<li><em>Cause</em>: A previous process is still holding port 8000, or a recently closed connection is in the <code>TIME_WAIT</code> state.</li>
+<li><em>Fix</em>: Run <code>ss -tulpn | grep :8000</code> to find the holding PID and terminate it via <code>kill -9 &lt;PID&gt;</code>.</li>
+</ul>
+<h3 id="project-2-cross-device-lan-communication-and-client-isolation">Project 2: Cross-Device LAN Communication and Client Isolation</h3>
+<h4 id="objective-2">Objective</h4>
+<p>Host a local service on a workstation, establish communication from a mobile device across the Local Area Network (LAN), diagnose interface binding constraints, and identify Wi-Fi client isolation traps.</p>
+<h4 id="prerequisites-2">Prerequisites</h4>
+<p>A Linux workstation and a smartphone/laptop connected to the same Wi-Fi router.</p>
+<h4 id="step-by-step-execution-2">Step-by-Step Execution</h4>
+<ol>
+<li><strong>Identify the workstation LAN IP address</strong>:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ip</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -brief</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> addr</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> show</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Example: wlan0 UP 192.168.1.100/24</span></span>
+<span class="line"></span></code></pre></li>
+<li><strong>Bind the HTTP server to all network interfaces (<code>0.0.0.0</code>)</strong>:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">python3</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -m</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> http.server</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 8080</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --bind</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 0.0.0.0</span></span>
+<span class="line"></span></code></pre></li>
+<li><strong>Ensure the local firewall permits ingress on port 8080</strong>:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># On NixOS: add 8080 to networking.firewall.allowedTCPPorts, or run:</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> nft</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> add</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> rule</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> inet</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> filter</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> input</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tcp</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> dport</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 8080</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> accept</span></span>
+<span class="line"></span></code></pre></li>
+<li><strong>Access the service from the mobile device</strong>:
+Open a browser on your smartphone (connected to the same Wi-Fi) and navigate to:<pre class="code"><code>http://192.168.1.100:8080
+</code></pre>
+The browser displays the directory listing served by the workstation.</li>
+</ol>
+<h4 id="what-could-go-wrong-and-mitigation-2">What Could Go Wrong &amp; Mitigation</h4>
+<ul>
+<li><em>Symptom</em>: Mobile browser hangs indefinitely and displays <code>ERR_CONNECTION_TIMED_OUT</code>.</li>
+<li><em>Cause 1 (Interface Binding)</em>: Python was started with <code>--bind 127.0.0.1</code>. Verify with <code>ss -tulpn | grep :8080</code> that it shows <code>0.0.0.0:8080</code> (or <code>*:8080</code>), not <code>127.0.0.1:8080</code>.</li>
+<li><em>Cause 2 (Host Firewall)</em>: Host firewall dropped the packet. Check <code>sudo nft list ruleset</code> or <code>journalctl -k</code> for dropped packet logs.</li>
+<li><em>Cause 3 (Wi-Fi Client Isolation)</em>: Many guest Wi-Fi networks and modern mesh routers enable <strong>AP Client Isolation</strong>, which drops all Layer 2 frames traversing between wireless stations.</li>
+<li><em>Fix for Isolation</em>: Test ping from mobile (via Termux: <code>ping 192.168.1.100</code>). If ping fails with 100% packet loss while both devices have valid LAN IPs, disable &quot;AP Isolation&quot; or &quot;Guest Network Mode&quot; in the router web interface.</li>
+</ul>
+<h3 id="project-3-port-scanning-and-socket-fingerprinting-with-nmap">Project 3: Port Scanning and Socket Fingerprinting with <code>nmap</code></h3>
+<h4 id="objective-3">Objective</h4>
+<p>Perform local and remote socket reconnaissance using <code>nmap</code>, understand the mathematical and packet-level differences between <code>Open</code>, <code>Closed</code>, and <code>Filtered</code> ports, and identify scan signatures.</p>
+<h4 id="prerequisites-3">Prerequisites</h4>
+<p><code>nmap</code> installed on Linux (<code>pkgs.nmap</code>).</p>
+<h4 id="step-by-step-execution-3">Step-by-Step Execution</h4>
+<ol>
+<li><strong>Scan localhost via loopback</strong>:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">nmap</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -sT</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -p</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> 22,80,8000,9999</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 127.0.0.1</span></span>
+<span class="line"></span></code></pre><strong>Expected Output</strong>:<pre class="code"><code>PORT     STATE  SERVICE
+22/tcp   open   ssh
+80/tcp   closed http
+8000/tcp open   http-alt
+9999/tcp closed distinct
+</code></pre>
+<em>Explanation</em>: <code>open</code> means <code>nmap</code> sent a TCP <code>SYN</code> and received a <code>SYN-ACK</code>. <code>closed</code> means <code>nmap</code> sent a <code>SYN</code> and the host kernel immediately responded with a <code>RST-ACK</code> (Reset), confirming the host is up and no firewall is blocking, but no application is listening.</li>
+<li><strong>Scan the host from an external IP or simulate firewall filtering</strong>:
+Add an <code>nftables</code> rule to silently drop port 9999:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> nft</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> add</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> rule</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> inet</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> filter</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> input</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tcp</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> dport</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 9999</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> drop</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">nmap</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -sT</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -p</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 9999</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 127.0.0.1</span></span>
+<span class="line"></span></code></pre><strong>Expected Output</strong>:<pre class="code"><code>PORT     STATE    SERVICE
+9999/tcp filtered distinct
+</code></pre>
+<em>Explanation</em>: <code>filtered</code> means <code>nmap</code> received <strong>zero response</strong> after multiple retransmissions. The firewall silently consumed the packet.</li>
+<li><strong>Execute an aggressive OS and service fingerprint scan</strong>:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> nmap</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -sS</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -sV</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -O</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -p</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> 22,8000</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 127.0.0.1</span></span>
+<span class="line"></span></code></pre>Nmap uses TCP window size heuristics, TCP options ordering, and HTTP banner grabs to determine the exact software version (<code>OpenSSH 9.9</code>, <code>Python BaseHTTP</code>).</li>
+</ol>
+<h3 id="project-4-hardened-ssh-remote-administration-android-termux-to-nixos">Project 4: Hardened SSH Remote Administration (Android Termux to NixOS)</h3>
+<h4 id="objective-4">Objective</h4>
+<p>Configure an end-to-end, zero-password, cryptographically hardened SSH connection from an Android mobile device (Termux) to a NixOS target host over a Local Area Network.</p>
+<h4 id="prerequisites-4">Prerequisites</h4>
+<p>Android device with Termux installed; NixOS target host.</p>
+<h4 id="step-by-step-execution-4">Step-by-Step Execution</h4>
+<ol>
+<li><strong>Termux Client Preparation</strong>:
+Launch Termux and generate a dedicated 256-bit Ed25519 key pair:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">pkg</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> update</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> &#x26;&#x26; </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">pkg</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> install</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -y</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> openssh</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ssh-keygen</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -t</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ed25519</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -a</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 100</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -C</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "termux-mobile"</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -f</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ~/.ssh/id_ed25519</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">cat</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ~/.ssh/id_ed25519.pub</span></span>
+<span class="line"></span></code></pre></li>
+<li><strong>NixOS Server Declaration</strong>:
+Add the public key and harden OpenSSH in <code>/etc/nixos/configuration.nix</code>:<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">services</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">openssh</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  enable</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  ports</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">22</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ];</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  settings</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    PasswordAuthentication</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> false</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    PermitRootLogin</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "no"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    KbdInteractiveAuthentication</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> false</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  };</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic">;</span></span>
+<span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">networking</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">firewall</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">allowedTCPPorts</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">22</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ]</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic">;</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">users</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">users</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">alice</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">openssh</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">authorizedKeys</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">keys</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">  "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG1234567890abcdefghijklmnopqrstuvwxyz termux-mobile"</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">]</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic">;</span></span>
+<span class="line"></span></code></pre>Apply configuration safely:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> nixos-rebuild</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> test</span></span>
+<span class="line"></span></code></pre></li>
+<li><strong>Verify Host Key Fingerprint</strong>:
+On NixOS, obtain the public fingerprint of the server's Ed25519 host key:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ssh-keygen</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -lf</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /etc/ssh/ssh_host_ed25519_key.pub</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Example: 256 SHA256:d8a9f4c3... root@nixos (ED25519)</span></span>
+<span class="line"></span></code></pre></li>
+<li><strong>Initiate Connection from Termux</strong>:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ssh</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -p</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 22</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> alice@192.168.1.100</span></span>
+<span class="line"></span></code></pre>Compare the displayed fingerprint with Step 3 before typing <code>yes</code>. Enter your private key passphrase. The secure interactive shell session initializes.</li>
+</ol>
+<h3 id="project-5-stateful-firewall-policy-enforcement-with-nftables">Project 5: Stateful Firewall Policy Enforcement with <code>nftables</code></h3>
+<h4 id="objective-5">Objective</h4>
+<p>Construct a stateful packet filtering ruleset, observe connection tracking states (<code>NEW</code>, <code>ESTABLISHED</code>, <code>RELATED</code>), demonstrate the behavioral difference between <code>DROP</code> and <code>REJECT</code>, and verify policy enforcement.</p>
+<h4 id="prerequisites-5">Prerequisites</h4>
+<p>Root access on Linux with <code>nftables</code> and <code>curl</code>.</p>
+<h4 id="step-by-step-execution-5">Step-by-Step Execution</h4>
+<ol>
+<li><strong>Apply a base stateful filtering table</strong>:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> nft</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> flush</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ruleset</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> nft</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> add</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> table</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> inet</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> lab_filter</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> nft</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> add</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> chain</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> inet</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> lab_filter</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> input</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> '{ type filter hook input priority 0; policy drop; }'</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> nft</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> add</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> chain</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> inet</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> lab_filter</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> output</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> '{ type filter hook output priority 0; policy accept; }'</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Allow loopback and established connections</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> nft</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> add</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> rule</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> inet</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> lab_filter</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> input</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> iif</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "lo"</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> accept</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> nft</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> add</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> rule</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> inet</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> lab_filter</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> input</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ct</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> state</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> established,related</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> accept</span></span>
+<span class="line"></span></code></pre></li>
+<li><strong>Observe the stateful firewall in action</strong>:
+Start a test web server on port 8080: <code>python3 -m http.server 8080 --bind 0.0.0.0 &amp;</code>
+Attempt to connect from another machine on the LAN:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">curl</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -m</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 3</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> http://192.168.1.100:8080/</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Output: curl: (28) Connection timed out after 3000 milliseconds</span></span>
+<span class="line"></span></code></pre><em>Explanation</em>: The firewall default policy is <code>drop</code>. Inbound SYN packets are discarded.</li>
+<li><strong>Compare DROP vs REJECT</strong>:
+Add an explicit reject rule:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> nft</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> add</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> rule</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> inet</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> lab_filter</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> input</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tcp</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> dport</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 8080</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> reject</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> with</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tcp</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> reset</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">curl</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -m</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 3</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> http://192.168.1.100:8080/</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Output: curl: (7) Failed to connect to 192.168.1.100 port 8080: Connection refused</span></span>
+<span class="line"></span></code></pre><em>Explanation</em>: <code>reject with tcp reset</code> returns an immediate TCP <code>RST</code> frame. The client aborts immediately without hanging.</li>
+<li><strong>Open the port statefully</strong>:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> nft</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> insert</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> rule</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> inet</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> lab_filter</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> input</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tcp</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> dport</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 8080</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ct</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> state</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> new</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> accept</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">curl</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -i</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> http://192.168.1.100:8080/</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Output: HTTP/1.0 200 OK (Connection succeeds!)</span></span>
+<span class="line"></span></code></pre></li>
+</ol>
+<h3 id="project-6-lan-vs-encrypted-mesh-vpn-performance-analysis">Project 6: LAN vs Encrypted Mesh VPN Performance Analysis</h3>
+<h4 id="objective-6">Objective</h4>
+<p>Empirically benchmark network latency, Path MTU, and routing hop differences between direct local LAN communication and an encrypted WireGuard/Tailscale overlay mesh.</p>
+<h4 id="prerequisites-6">Prerequisites</h4>
+<p>Two devices on the same LAN both running Tailscale.</p>
+<h4 id="step-by-step-execution-6">Step-by-Step Execution</h4>
+<ol>
+<li><strong>Measure baseline LAN performance</strong>:
+On Node A, query the physical LAN IP of Node B:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ping</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -c</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 10</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 192.168.1.150</span></span>
+<span class="line"></span></code></pre><strong>Expected Metrics</strong>: RTT average <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>0.8</mn><mtext>ms</mtext><mo>−</mo><mn>2.5</mn><mtext>ms</mtext></mrow><annotation encoding="application/x-tex">\approx 0.8\text{ms} - 2.5\text{ms}</annotation></semantics></math></span>; 0% packet loss.</li>
+<li><strong>Trace LAN routing path</strong>:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">traceroute</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -n</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 192.168.1.150</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 1  192.168.1.150  1.2 ms (Single hop directly across local switch/AP)</span></span>
+<span class="line"></span></code></pre></li>
+<li><strong>Measure Tailscale Overlay Mesh performance</strong>:
+Query Node B via its Tailscale CGNAT IP:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">tailscale</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ping</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 100.64.0.15</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ping</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -c</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 10</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 100.64.0.15</span></span>
+<span class="line"></span></code></pre><strong>Expected Metrics</strong>:
+<ul>
+<li>If direct P2P WireGuard succeeds: RTT <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>1.2</mn><mtext>ms</mtext><mo>−</mo><mn>3.5</mn><mtext>ms</mtext></mrow><annotation encoding="application/x-tex">\approx 1.2\text{ms} - 3.5\text{ms}</annotation></semantics></math></span> (negligible encryption overhead of <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>0.5</mn><mtext>ms</mtext></mrow><annotation encoding="application/x-tex">\approx 0.5\text{ms}</annotation></semantics></math></span>).</li>
+<li>If relayed through DERP: RTT jumps to <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>50</mn><mtext>ms</mtext><mo>−</mo><mn>120</mn><mtext>ms</mtext></mrow><annotation encoding="application/x-tex">50\text{ms} - 120\text{ms}</annotation></semantics></math></span>.</li>
+</ul>
+</li>
+<li><strong>Compare Path MTU</strong>:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># LAN Interface MTU probe (passes at 1472 payload + 28 header = 1500 MTU):</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ping</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -M</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> do</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -s</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1472</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -c</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 2</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 192.168.1.150</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Tailscale Interface MTU probe (Tailscale MTU is 1280; passes at 1252 payload):</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ping</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -M</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> do</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -s</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1252</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -c</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 2</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 100.64.0.15</span></span>
+<span class="line"></span></code></pre></li>
+</ol>
+<h3 id="project-7-systematic-network-failure-triage-simulated-multi-tier-outage">Project 7: Systematic Network Failure Triage (Simulated Multi-Tier Outage)</h3>
+<h4 id="objective-7">Objective</h4>
+<p>Given an unknown network failure, execute the systematic Divide-and-Conquer triage runbook to identify the root cause within 60 seconds without random trial-and-error.</p>
+<h4 id="prerequisites-7">Prerequisites</h4>
+<p>Linux machine with simulated failure injected (e.g., broken default route or misconfigured nameserver).</p>
+<h4 id="execution-runbook">Execution Runbook</h4>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Tier 1: Check Local Interface &#x26; Driver State</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ip</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> link</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> show</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># -> Check: Is link UP? Does carrier exist? (Pass)</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Tier 2: Check Local Address Assignment</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ip</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -brief</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> addr</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> show</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># -> Check: Valid IP in expected subnet? (Pass: 192.168.1.50/24)</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Tier 3: Test Default Gateway Reachability</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">GATEWAY_IP</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">$(</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ip</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> route</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> |</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> grep</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> default</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> |</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> awk</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> '{print $3}'</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ping</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -c</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 2</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">$GATEWAY_IP</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># -> If FAILS: Problem is Layer 2 switch, local Wi-Fi, or gateway hardware crash.</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># -> If PASSES: Problem is external to local subnet!</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Tier 4: Test Public WAN Reachability (Bypassing DNS)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ping</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -c</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 2</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1.1.1.1</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># -> If FAILS: Upstream ISP link down, or default route missing in routing table!</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Check: `ip route show` -> Verify default via 192.168.1.1 exists.</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Tier 5: Test DNS Resolution Pipeline</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">dig</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> +short</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> google.com</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># -> If FAILS while Tier 4 passed: Root cause is 100% DNS!</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Inspect `/etc/resolv.conf` -> Is nameserver reachable? Run `dig @1.1.1.1 google.com`.</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Tier 6: Test Transport Layer Port</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">nc</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -zvw</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 3</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> api.target.com</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 443</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># -> If FAILS with Timeout: Remote firewall drop.</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># -> If FAILS with Refused: Target service crashed.</span></span>
+<span class="line"></span></code></pre><h3 id="project-8-low-level-packet-capture-and-frame-dissection-with-tcpdump">Project 8: Low-Level Packet Capture and Frame Dissection with <code>tcpdump</code></h3>
+<h4 id="objective-8">Objective</h4>
+<p>Capture live network frames during an HTTP transaction, isolate the TCP 3-way handshake (<code>SYN</code>, <code>SYN-ACK</code>, <code>ACK</code>), and dissect the DNS query/response protocol exchange.</p>
+<h4 id="prerequisites-8">Prerequisites</h4>
+<p>Root access on Linux, <code>tcpdump</code>, and <code>curl</code>.</p>
+<h4 id="step-by-step-execution-7">Step-by-Step Execution</h4>
+<ol>
+<li>
+<p><strong>Initialize packet capture on physical interface</strong>:
+Open Terminal 1 and start <code>tcpdump</code> capturing only DNS (port 53) and HTTP (port 80):</p>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tcpdump</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -i</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> any</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -nn</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -tttt</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "port 53 or port 80"</span></span>
+<span class="line"></span></code></pre></li>
+<li>
+<p><strong>Generate network traffic</strong>:
+Open Terminal 2 and trigger an HTTP request to an unencrypted domain:</p>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">curl</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -I</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> http://example.com/</span></span>
+<span class="line"></span></code></pre></li>
+<li>
+<p><strong>Dissect the Captured Packet Output</strong>:
+Observe the chronological packet trace in Terminal 1:</p>
+<pre class="code"><code># Step A: DNS Resolution Request (UDP Port 53)
+2026-10-19 07:15:30.100 IP 192.168.1.50.45210 &gt; 1.1.1.1.53: 1234+ A? example.com. (29)
+
+# Step B: DNS Resolution Response
+2026-10-19 07:15:30.125 IP 1.1.1.1.53 &gt; 192.168.1.50.45210: 1234 1/0/0 A 93.184.216.34 (45)
+
+# Step C: TCP 3-Way Handshake
+# 1. Client SYN:
+2026-10-19 07:15:30.130 IP 192.168.1.50.54320 &gt; 93.184.216.34.80: Flags [S], seq 389201102, win 64240, options [mss 1460,sackOK,TS val 129034 ecr 0], length 0
+# 2. Server SYN-ACK:
+2026-10-19 07:15:30.155 IP 93.184.216.34.80 &gt; 192.168.1.50.54320: Flags [S.], seq 982012001, ack 389201103, win 65535, options [mss 1460,sackOK,TS val 459021 ecr 129034], length 0
+# 3. Client ACK:
+2026-10-19 07:15:30.155 IP 192.168.1.50.54320 &gt; 93.184.216.34.80: Flags [.], ack 1, win 64240, length 0
+
+# Step D: HTTP Application Payload
+2026-10-19 07:15:30.156 IP 192.168.1.50.54320 &gt; 93.184.216.34.80: Flags [P.], seq 1:85, ack 1, win 64240: HTTP: HEAD / HTTP/1.1
+</code></pre>
+</li>
+<li>
+<p><strong>Verify Key Protocol Invariants</strong>:</p>
+<ul>
+<li>Note the SYN flag <code>[S]</code>, followed by the SYN-ACK <code>[S.]</code>, followed by ACK <code>[.]</code>.</li>
+<li>Note how the client ACK sequence number increments by 1 relative to the server's SYN sequence number (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>982012001</mn><mo>→</mo><mn>982012002</mn></mrow><annotation encoding="application/x-tex">982012001 \to 982012002</annotation></semantics></math></span>, represented as <code>ack 1</code> in relative view).</li>
+<li>Note the Push flag <code>[P.]</code> on the application data packet, instructing the receiver's TCP stack to immediately deliver the bytes to the web server process without waiting for buffer saturation.</li>
+</ul>
+</li>
+</ol>
+<h2 id="trade-offs">Trade-offs</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Lab Project</th>
+<th style="text-align:left">Core Skill Validated</th>
+<th style="text-align:left">Diagnostic Utility</th>
+<th style="text-align:left">Complexity</th>
+<th style="text-align:left">Failure Recovery Difficulty</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Lab 1: Localhost Inspection</strong></td>
+<td style="text-align:left">Socket Lifecycle &amp; Queue Depth</td>
+<td style="text-align:left"><code>ss</code>, <code>curl</code>, <code>python3</code></td>
+<td style="text-align:left">Low</td>
+<td style="text-align:left">Trivial (Kill process)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Lab 2: LAN Communication</strong></td>
+<td style="text-align:left">Interface Binding &amp; Client Isolation</td>
+<td style="text-align:left"><code>ip</code>, <code>ss</code>, <code>curl</code></td>
+<td style="text-align:left">Low-Moderate</td>
+<td style="text-align:left">Router configuration required</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Lab 3: Port Scanning</strong></td>
+<td style="text-align:left">TCP Port State Dissection</td>
+<td style="text-align:left"><code>nmap</code>, <code>nftables</code></td>
+<td style="text-align:left">Moderate</td>
+<td style="text-align:left">Low</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Lab 4: Hardened SSH</strong></td>
+<td style="text-align:left">Public Key Crypto &amp; Declarative SSH</td>
+<td style="text-align:left"><code>ssh</code>, <code>Termux</code>, NixOS</td>
+<td style="text-align:left">Moderate</td>
+<td style="text-align:left">High (Remote lockout risk)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Lab 5: Stateful Firewall</strong></td>
+<td style="text-align:left">Netfilter Bytecode &amp; Connection Tracking</td>
+<td style="text-align:left"><code>nftables</code>, <code>curl</code></td>
+<td style="text-align:left">High</td>
+<td style="text-align:left">Moderate (Flush ruleset)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Lab 6: Mesh VPN Overlay</strong></td>
+<td style="text-align:left">Encapsulation &amp; MTU Clamping</td>
+<td style="text-align:left"><code>ping</code>, <code>tailscale</code></td>
+<td style="text-align:left">Moderate</td>
+<td style="text-align:left">Low</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Lab 7: Failure Triage</strong></td>
+<td style="text-align:left">Systematic Root-Cause Analysis</td>
+<td style="text-align:left">Complete Toolchain</td>
+<td style="text-align:left">High</td>
+<td style="text-align:left">Variable</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Lab 8: Packet Capture</strong></td>
+<td style="text-align:left">Binary Frame &amp; Protocol Dissection</td>
+<td style="text-align:left"><code>tcpdump</code>, Wireshark</td>
+<td style="text-align:left">Expert</td>
+<td style="text-align:left">Low</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="packet-capture-buffer-drops-on-high-bandwidth-interfaces">Packet Capture Buffer Drops on High-Bandwidth Interfaces</h3>
+<ul>
+<li><strong>Trap</strong>: Running <code>tcpdump -i eth0</code> on a 10Gbps link drops 60% of packets due to userspace ring buffer saturation (<code>tcpdump: ... packets dropped by kernel</code>).</li>
+<li><strong>Fix</strong>: Increase the kernel capture buffer size using <code>-B</code> (in KiB), disable name resolution (<code>-nn</code>), and capture only headers rather than full payloads if payloads are unneeded:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tcpdump</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -i</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> eth0</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -nn</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -B</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 4096</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -s</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 96</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -w</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /tmp/capture.pcap</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h3 id="promiscuous-mode-interface-reset-glitch">Promiscuous Mode Interface Reset Glitch</h3>
+<ul>
+<li><strong>Trap</strong>: Starting <code>tcpdump</code> on certain virtual or wireless interfaces forces the driver into promiscuous mode, causing a momentary link reset (link flap) that drops existing active real-time connections.</li>
+<li><strong>Fix</strong>: Prevent <code>tcpdump</code> from enabling promiscuous mode by passing the <code>-p</code> flag:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tcpdump</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -p</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -i</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> eth0</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -nn</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "port 443"</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><strong>Parent Hub</strong>: <a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><strong>Reference Directory</strong>: <a href="/docs/networking/networking-glossary-and-reference/" class="wikilink">Networking glossary and reference</a></li>
+<li><strong>Troubleshooting Methodology</strong>: <a href="/docs/networking/troubleshooting/systematic-network-troubleshooting/" class="wikilink">Systematic network troubleshooting</a></li>
+<li><strong>Linux Core Networking</strong>: <a href="/docs/networking/administration/linux-networking-with-iproute2-ss-and-nftables/" class="wikilink">Linux networking with iproute2, ss and nftables</a></li>
+<li><strong>SSH Hardening Architecture</strong>: <a href="/docs/networking/crypto-and-access/ssh-and-hardened-remote-access/" class="wikilink">SSH and hardened remote access</a></li>
+<li><strong>Stateful Firewalls</strong>: <a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/" class="wikilink">Firewalls and stateful filtering</a></li>
+<li><strong>VPN Overlays</strong>: <a href="/docs/networking/crypto-and-access/vpns-wireguard-and-tailscale/" class="wikilink">VPNs, WireGuard and Tailscale</a></li>
+<li><strong>Common Misconceptions Debunked</strong>: <a href="/docs/networking/troubleshooting/common-networking-myths/" class="wikilink">Common networking myths</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/troubleshooting/common-networking-myths/">Common networking myths</a><p>Popular beliefs about networking that are wrong, and what is true instead.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/administration/declarative-networking-on-nixos/">Declarative networking on NixOS</a><p>Configuring network state in NixOS, and how to avoid locking yourself out of a remote machine.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/administration/linux-networking-with-iproute2-ss-and-nftables/">Linux networking with iproute2, ss and nftables</a><p>The modern netlink tools that replace ifconfig and netstat, and how to use them to inspect and change network state.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/crypto-and-access/ssh-and-hardened-remote-access/">SSH and hardened remote access</a><p>How SSH works, how to manage keys, and the server settings that make remote administration safe.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/troubleshooting/systematic-network-troubleshooting/">Systematic network troubleshooting</a><p>A layer-by-layer method for finding why connectivity or latency fails, instead of restarting things at random.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/crypto-and-access/vpns-wireguard-and-tailscale/">VPNs, WireGuard and Tailscale</a><p>How VPNs and encrypted meshes connect machines across untrusted networks, with WireGuard and Tailscale as examples.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l2"><a href="#laboratory-projects-1-to-8-complete-execution-runbooks">Laboratory Projects 1 to 8: Complete Execution Runbooks</a></li><li class="l3"><a href="#project-1-localhost-service-inspection-and-socket-lifecycle">Project 1: Localhost Service Inspection and Socket Lifecycle</a></li><li class="l3"><a href="#project-2-cross-device-lan-communication-and-client-isolation">Project 2: Cross-Device LAN Communication and Client Isolation</a></li><li class="l3"><a href="#project-3-port-scanning-and-socket-fingerprinting-with-nmap">Project 3: Port Scanning and Socket Fingerprinting with nmap</a></li><li class="l3"><a href="#project-4-hardened-ssh-remote-administration-android-termux-to-nixos">Project 4: Hardened SSH Remote Administration (Android Termux to NixOS)</a></li><li class="l3"><a href="#project-5-stateful-firewall-policy-enforcement-with-nftables">Project 5: Stateful Firewall Policy Enforcement with nftables</a></li><li class="l3"><a href="#project-6-lan-vs-encrypted-mesh-vpn-performance-analysis">Project 6: LAN vs Encrypted Mesh VPN Performance Analysis</a></li><li class="l3"><a href="#project-7-systematic-network-failure-triage-simulated-multi-tier-outage">Project 7: Systematic Network Failure Triage (Simulated Multi-Tier Outage)</a></li><li class="l3"><a href="#project-8-low-level-packet-capture-and-frame-dissection-with-tcpdump">Project 8: Low-Level Packet Capture and Frame Dissection with tcpdump</a></li><li class="l2"><a href="#trade-offs">Trade-offs</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#packet-capture-buffer-drops-on-high-bandwidth-interfaces">Packet Capture Buffer Drops on High-Bandwidth Interfaces</a></li><li class="l3"><a href="#promiscuous-mode-interface-reset-glitch">Promiscuous Mode Interface Reset Glitch</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

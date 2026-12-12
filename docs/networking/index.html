@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Networking · garden</title>
+<meta name="description" content="From Ethernet and IP to DNS, firewalls, cryptography and troubleshooting.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/">
+<meta property="og:title" content="Networking">
+<meta property="og:description" content="From Ethernet and IP to DNS, firewalls, cryptography and troubleshooting.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body>
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><span>Networking</span></nav>
+<div class="doc"><article data-pagefind-body data-pagefind-meta="section:Docs"><header><h1>Networking</h1></header><div class="prose intro"><p>Notes on how networks work, from the wire up to the tools you use to fix them. They go in order: each tier builds on the one before.</p>
+<h2 id="tiers">Tiers</h2>
+<ol>
+<li>Foundations: protocol stacks, Ethernet, hardware.</li>
+<li>IP addressing and subnetting.</li>
+<li>Routing and NAT.</li>
+<li>Transport layer and sockets.</li>
+<li>DNS.</li>
+<li>Firewalls and exposure.</li>
+<li>Threats and attacks.</li>
+<li>Cryptography and remote access.</li>
+<li>Linux and NixOS administration.</li>
+<li>Troubleshooting and labs.</li>
+</ol>
+<h2 id="1-foundations">1. Foundations</h2>
+<ol>
+<li><a href="/docs/networking/foundations/protocol-stacks-and-the-osi-model/" class="wikilink">Protocol stacks and the OSI model</a>: OSI against TCP/IP, protocol data units (bits, frames, packets, segments), encapsulation, bandwidth, throughput, latency, jitter, loss, duplex.</li>
+<li><a href="/docs/networking/foundations/ethernet-switching-and-arp/" class="wikilink">Ethernet, switching and ARP</a>: LAN, WAN, WLAN, PAN and MAN, IEEE 802.3 frames, MAC addresses, ARP and ARP poisoning, IPv6 Neighbor Discovery.</li>
+<li><a href="/docs/networking/foundations/network-hardware-and-vlans/" class="wikilink">Network hardware and VLANs</a>: modems, ONTs, Layer 2 and Layer 3 switches, access points, repeaters, collision and broadcast domains, 802.1Q trunking, guest networks.</li>
+</ol>
+<h2 id="2-ip-addressing-and-subnetting">2. IP addressing and subnetting</h2>
+<ol start="4">
+<li><a href="/docs/networking/addressing/ipv4-and-ipv6-addressing/" class="wikilink">IPv4 and IPv6 addressing</a>: 32-bit and 128-bit structures, RFC 1918 ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16), loopback, link-local, IPv6 scopes, SLAAC, DHCPv6.</li>
+<li><a href="/docs/networking/addressing/subnetting-cidr-and-vlsm/" class="wikilink">Subnetting, CIDR and VLSM</a>: binary netmasks, wildcard masks, CIDR prefixes, network and broadcast addresses, usable host counts, worked VLSM examples.</li>
+</ol>
+<h2 id="3-routing-and-nat">3. Routing and NAT</h2>
+<ol start="6">
+<li><a href="/docs/networking/routing/routing-gateways-and-mtu/" class="wikilink">Routing, gateways and MTU</a>: kernel routing tables, default gateways, longest-prefix match, static and dynamic routing (BGP, OSPF), ICMP, traceroute, MTU, fragmentation, path MTU discovery.</li>
+<li><a href="/docs/networking/routing/nat-pat-and-cgnat/" class="wikilink">NAT, PAT and CGNAT</a>: SNAT, DNAT, PAT, <code>conntrack</code>, double NAT, carrier-grade NAT (RFC 6598, <code>100.64.0.0/10</code>), and traversal with STUN, TURN, ICE and UPnP.</li>
+</ol>
+<h2 id="4-transport-layer-and-sockets">4. Transport layer and sockets</h2>
+<ol start="8">
+<li><a href="/docs/networking/transport/tcp/" class="wikilink">TCP</a>: the three-way handshake, four-way teardown and TIME_WAIT, sequence numbers, sliding-window flow control, Cubic and BBR.</li>
+<li><a href="/docs/networking/transport/udp/" class="wikilink">UDP</a>: the 8-byte header, real-time uses (VoIP, DNS, games, QUIC and HTTP/3), socket buffer drops, amplification attacks.</li>
+<li><a href="/docs/networking/transport/sockets-and-ports/" class="wikilink">Sockets and ports</a>: the BSD socket API, the 5-tuple, binding to <code>127.0.0.1</code>, a LAN address or <code>0.0.0.0</code>/<code>::</code>, listening against connected sockets, ephemeral port exhaustion, open, closed and filtered ports.</li>
+</ol>
+<h2 id="5-dns">5. DNS</h2>
+<ol start="11">
+<li><a href="/docs/networking/dns/dns-hierarchy-and-records/" class="wikilink">DNS hierarchy and records</a>: root hints, TLD servers, authoritative servers, recursive resolvers, FQDNs, record types (A, AAAA, CNAME, MX, TXT, NS, PTR, SRV, SOA), TTL.</li>
+<li><a href="/docs/networking/dns/dns-resolution-caching-and-security/" class="wikilink">DNS resolution, caching and security</a>: a recursive query step by step, <code>/etc/hosts</code> and NSS order, <code>systemd-resolved</code>, mDNS, DDNS, split-horizon DNS, cache poisoning, DNSSEC, DoH and DoT.</li>
+</ol>
+<h2 id="6-firewalls-and-exposure">6. Firewalls and exposure</h2>
+<ol start="13">
+<li><a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/" class="wikilink">Firewalls and stateful filtering</a>: ingress and egress, stateless and stateful inspection (<code>ct_state</code> NEW, ESTABLISHED, RELATED, INVALID), host and network firewalls, default deny, the five reachability axioms.</li>
+<li><a href="/docs/networking/firewalls/port-forwarding-reverse-proxies-and-tunnels/" class="wikilink">Port forwarding, reverse proxies and tunnels</a>: inbound port mapping, DMZ hosts, UPnP risks, Layer 7 reverse proxies (NGINX, Caddy) against Layer 4 balancers, reverse tunnels (SSH <code>-R</code>, Cloudflare Tunnels).</li>
+</ol>
+<h2 id="7-threats-and-attacks">7. Threats and attacks</h2>
+<ol start="15">
+<li><a href="/docs/networking/threats/threat-modeling-and-reconnaissance/" class="wikilink">Threat modeling and reconnaissance</a>: threat actors, shrinking the attack surface, port scans (SYN, connect, UDP), service enumeration, OS fingerprinting with Nmap.</li>
+<li><a href="/docs/networking/threats/network-attacks-and-defenses/" class="wikilink">Network attacks and defenses</a>: brute force and credential stuffing, man-in-the-middle (ARP spoofing, SSL stripping), RCE, privilege escalation, DoS and DDoS (SYN flood, DNS and NTP amplification), the CVE lifecycle, CVSS, patching.</li>
+<li><a href="/docs/networking/threats/ip-privacy-geolocation-and-ddos/" class="wikilink">IP privacy, geolocation and DDoS</a>: what a public IP reveals and what it does not, how precise geolocation is, dynamic IPs, IP leaks in peer-to-peer and voice chat, DDoS triage.</li>
+</ol>
+<h2 id="8-cryptography-and-remote-access">8. Cryptography and remote access</h2>
+<ol start="18">
+<li><a href="/docs/networking/crypto-and-access/cryptography-tls-and-pki/" class="wikilink">Cryptography, TLS and PKI</a>: symmetric ciphers (AES-GCM, ChaCha20-Poly1305), asymmetric ones (RSA, ECDSA, Ed25519), hashes, signatures, the TLS 1.3 handshake, X.509, certificate authorities, zero trust.</li>
+<li><a href="/docs/networking/crypto-and-access/ssh-and-hardened-remote-access/" class="wikilink">SSH and hardened remote access</a>: the transport protocol (key exchange, host keys, user authentication), Ed25519 keys, <code>~/.ssh/config</code>, <code>known_hosts</code>, <code>authorized_keys</code>, agents, forwarding (<code>-L</code>, <code>-R</code>, <code>-D</code>), hardening, and an Android-to-NixOS setup.</li>
+<li><a href="/docs/networking/crypto-and-access/vpns-wireguard-and-tailscale/" class="wikilink">VPNs, WireGuard and Tailscale</a>: TUN devices, WireGuard (Noise, cryptokey routing), Tailscale (DERP relays, STUN and ICE), split tunnels against exit nodes, VPNs against port forwarding.</li>
+</ol>
+<h2 id="9-linux-and-nixos-administration">9. Linux and NixOS administration</h2>
+<ol start="21">
+<li><a href="/docs/networking/administration/linux-networking-with-iproute2-ss-and-nftables/" class="wikilink">Linux networking with iproute2, ss and nftables</a>: <code>ip addr</code>, <code>ip route</code>, <code>ip link</code>, <code>ss -tulpn</code>, packet tracing, nftables tables, chains and rulesets, reading network logs with <code>journalctl</code>.</li>
+<li><a href="/docs/networking/administration/declarative-networking-on-nixos/" class="wikilink">Declarative networking on NixOS</a>: <code>networking.firewall</code>, <code>networking.interfaces</code>, hardened <code>services.openssh</code>, NetworkManager, and avoiding a remote lockout with <code>nixos-rebuild test</code>.</li>
+<li><a href="/docs/networking/administration/web-servers-and-container-networking/" class="wikilink">Web servers and container networking</a>: HTTP/1.1, HTTP/2 and HTTP/3, TLS termination, Docker bridge, host and macvlan networking, <code>docker-compose</code> port publishing, cloud security groups.</li>
+</ol>
+<h2 id="10-troubleshooting-and-labs">10. Troubleshooting and labs</h2>
+<ol start="24">
+<li><a href="/docs/networking/troubleshooting/systematic-network-troubleshooting/" class="wikilink">Systematic network troubleshooting</a>: a layer-by-layer method (physical, link, network, transport, application), MTU black holes, DNS against IP triage, <code>ECONNREFUSED</code>, <code>ETIMEDOUT</code> and <code>EHOSTUNREACH</code>.</li>
+<li><a href="/docs/networking/troubleshooting/hands-on-labs-1-to-8/" class="wikilink">Hands-on labs 1 to 8</a>: eight labs, each with every command.
+<ol>
+<li>Localhost service inspection and the socket lifecycle</li>
+<li>Cross-device LAN communication and client isolation</li>
+<li>Port scanning and socket fingerprinting with <code>nmap</code></li>
+<li>Hardened SSH administration from Android Termux to NixOS</li>
+<li>Stateful firewall policy with <code>nftables</code></li>
+<li>LAN against encrypted mesh VPN performance</li>
+<li>Triage of a simulated multi-tier outage</li>
+<li>Packet capture and frame dissection with <code>tcpdump</code></li>
+</ol>
+</li>
+<li><a href="/docs/networking/troubleshooting/common-networking-myths/" class="wikilink">Common networking myths</a>: thirteen common misconceptions, such as &quot;ping proves a service is up&quot;, &quot;0.0.0.0 is routable&quot;, &quot;NAT is a firewall&quot; and &quot;SSH keys remove all risk&quot;.</li>
+</ol>
+<h2 id="reference">Reference</h2>
+<ul>
+<li><a href="/docs/networking/networking-glossary-and-reference/" class="wikilink">Networking glossary and reference</a>: glossary, acronyms, common TCP and UDP ports, IP range tables, command cheat sheets (<code>ip</code>, <code>ss</code>, <code>nft</code>, <code>ssh</code>) and a troubleshooting decision tree.</li>
+</ul>
+</div></article></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

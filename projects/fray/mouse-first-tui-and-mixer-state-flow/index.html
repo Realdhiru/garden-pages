@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mouse-First TUI and Mixer State Flow · garden</title>
+<meta name="description" content="How fray keeps the terminal intact on crashes, routes mouse clicks with a per-frame hit map, and stays readable on any terminal theme.">
+<link rel="canonical" href="https://garden.realdhiru.me/projects/fray/mouse-first-tui-and-mixer-state-flow/">
+<meta property="og:title" content="Mouse-First TUI and Mixer State Flow">
+<meta property="og:description" content="How fray keeps the terminal intact on crashes, routes mouse clicks with a per-frame hit map, and stays readable on any terminal theme.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/projects/fray/mouse-first-tui-and-mixer-state-flow/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/projects/">Projects</a><i>/</i><a href="/projects/fray/">fray</a><i>/</i><span>Mouse-First TUI and Mixer State Flow</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Projects">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>4 min read</span></div><h1>Mouse-First TUI and Mixer State Flow</h1><p class="lede">How fray keeps the terminal intact on crashes, routes mouse clicks with a per-frame hit map, and stays readable on any terminal theme.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/fray/">fray</a><a href="/tags/tui/">tui</a><a href="/tags/ratatui/">ratatui</a><a href="/tags/crossterm/">crossterm</a><a href="/tags/hitmap/">hitmap</a><a href="/tags/theme/">theme</a></span></div></header>
+<div class="prose"><p>This note covers <code>crates/tui/src/</code>: terminal lifecycle (<code>terminal.rs</code>), the theme (<code>theme.rs</code>), mouse routing (<code>widgets/ui.rs</code>), the six screens, and the mixer (<code>screens/preview.rs</code>). Mouse behaviour depends on the terminal supporting SGR mouse reporting, which <code>TerminalGuard</code> enables through <code>crossterm::event::EnableMouseCapture</code>.</p>
+<h2 id="what-goes-wrong-in-a-typical-ratatui-app">What goes wrong in a typical ratatui app</h2>
+<ol>
+<li><strong>The terminal stays broken after a crash.</strong> If raw mode and the alternate screen are only undone at the end of <code>main()</code>, a panic, <code>SIGINT</code> or resize abort leaves a hidden cursor, no key echo, and mouse escape codes flooding the prompt.</li>
+<li><strong>Text disappears on translucent terminals.</strong> Hardcoded dark RGB backgrounds or <code>Color::Black</code> text become invisible on translucent compositors and Wallust-themed terminals, where black or dark gray blends with the blurred wallpaper.</li>
+<li><strong>Keyboard-only controls.</strong> Modal <code>j</code>/<code>k</code>/<code>h</code>/<code>l</code> keys and cryptic hotkeys with nothing to click put off people who want to click, drag sliders, scrub the waveform and paste with <code>Ctrl+V</code>.</li>
+<li><strong>Fixed indexes into rows.</strong> Indexing without clamping to terminal height caused a real panic in early <code>probe.rs</code> (<code>index out of bounds: the len is 3 but the index is 3</code>) when the terminal was split.</li>
+</ol>
+<h2 id="terminalguard">TerminalGuard</h2>
+<p><code>TerminalGuard::init()</code> in <code>crates/tui/src/terminal.rs</code> sets everything up in one step:</p>
+<ol>
+<li>Calls <code>enable_raw_mode()</code>, then runs <code>EnterAlternateScreen</code>, <code>EnableBracketedPaste</code>, <code>EnableMouseCapture</code> and <code>cursor::Hide</code>.</li>
+<li>Wraps <code>std::panic::set_hook</code> so <code>Self::restore_raw()</code> runs before the default panic printer. The stack trace then prints in the normal terminal buffer.</li>
+<li>On Unix (<code>#[cfg(unix)]</code>), starts a <code>signal_hook::iterator::Signals</code> thread for <code>SIGINT</code>, <code>SIGTERM</code> and <code>SIGHUP</code>. It restores the terminal and exits with code 130. On Windows (ConPTY), the signal imports are compiled out and restoration happens in <code>Drop</code>.</li>
+</ol>
+<h2 id="hitmap">HitMap</h2>
+<p>Each interactive screen keeps a <code>HitMap&lt;Action&gt;</code> (<code>RefCell&lt;Vec&lt;(Rect, Action)&gt;&gt;</code> in <code>crates/tui/src/widgets/ui.rs</code>). It is rebuilt on every <code>render()</code>, so there is no second widget tree to keep in sync.</p>
+<pre data-lang="rust" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">pub</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> fn</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> draw_button</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    buf</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> &#x26;mut</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> Buffer</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, x</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> u16</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, y</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> u16</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, max_right</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> u16</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, label</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> &#x26;</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">str</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, style</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> Style</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">) </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">-></span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> Rect</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> { </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">...</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> }</span></span>
+<span class="line"></span></code></pre><ul>
+<li>Every button (<code>[M]</code>, <code>[S]</code>, <code>[-]</code>, <code>[+]</code>, <code>Play</code>, <code>A/B</code>, <code>Export</code>), slider (<code>TrackSlider(idx, Rect)</code>), waveform seek lane (<code>Waveform(Rect)</code>) and track row (<code>TrackSelect(idx)</code>) pushes its rendered <code>Rect</code> into <code>self.hits</code>.</li>
+<li><code>HitMap::hit(col, row)</code> iterates in reverse (<code>.rev()</code>), so the last thing painted wins. Modal overlays and nested buttons take clicks before their parents.</li>
+<li>Dragging a <code>TrackSlider(idx, rect)</code> sets gain to <code>(col - rect.x) / rect.width * 200%</code>, which is <code>0.0..=2.0</code>. Scrolling over a stem row changes gain by 5% (<code>0.05</code>) per step.</li>
+</ul>
+<h2 id="theme">Theme</h2>
+<p><code>Theme</code> in <code>crates/tui/src/theme.rs</code> uses no hex colors, no panel fills and no <code>Color::Black</code> text.</p>
+<ul>
+<li>Body and secondary text use <code>Color::Reset</code> with <code>Modifier::BOLD</code> or <code>Modifier::DIM</code>, so they inherit the terminal's own foreground and background. This works with the translucency in Kitty and Alacritty.</li>
+<li><code>Color::Cyan</code> and <code>Color::White</code> are reserved for headers and focused borders.</li>
+<li>If <code>NO_COLOR</code> is set (<code>env::var_os(&quot;NO_COLOR&quot;).is_some()</code>), every colored style returns <code>None</code> and only bold and reverse remain.</li>
+</ul>
+<h2 id="screens">Screens</h2>
+<p><code>app.rs</code> drives the transitions on a roughly 50 ms event and render tick, which keeps the VU meters and spinners smooth.</p>
+<ol>
+<li><strong>Home.</strong> An input box for typed paths, YouTube or SoundCloud URLs, search queries and file browsing. Paste works with <code>Ctrl+V</code> or <code>Shift+Insert</code> through <code>arboard</code> with <code>wayland-data-control</code>.</li>
+<li><strong>Probe.</strong> A non-blocking <code>yt-dlp</code> download and a <code>symphonia</code> metadata check, with a layout that adapts to the window.</li>
+<li><strong>Options.</strong> Model (<code>htdemucs-6s</code>, <code>bs-roformer-sw-6stem</code>, <code>htdemucs-4stem</code>), preset (<code>Fast</code>, <code>Balanced</code>, <code>Studio</code>) and a 30 s preview toggle. The old fixed menus (<code>Karaoke</code>, <code>Instrumental</code>) are gone.</li>
+<li><strong>Run.</strong> Chunk progress (<code>InferenceProgress</code>), the active provider, live RAM use and a spinner.</li>
+<li><strong>Studio mixer (<code>PreviewScreen</code>).</strong> One row per instrument with Mute (<code>M</code>), Solo (<code>S</code>), a 0% to 200% drag slider, a stereo VU peak meter, a clickable waveform seek bar, play/pause on <code>Space</code>, and an instant <code>A/B</code> toggle against <code>original_track</code>.</li>
+<li><strong>Save.</strong> Writes the individual stems and the live <code>custom_mix</code> render to <code>~/Downloads/fray/&lt;track&gt;/</code> next to <code>_fray_audit.json</code>.</li>
+</ol>
+<h2 id="design-choices">Design choices</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Area</th>
+<th style="text-align:left">Chosen</th>
+<th style="text-align:left">Rejected</th>
+<th style="text-align:left">Reason</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">Mouse routing</td>
+<td style="text-align:left">Immediate-mode <code>HitMap&lt;T&gt;</code> filled each frame</td>
+<td style="text-align:left">A retained layout tree kept in sync with widget sizes</td>
+<td style="text-align:left">Hit boxes cannot drift after a resize, and there is no extra layout pass</td>
+</tr>
+<tr>
+<td style="text-align:left">Colors</td>
+<td style="text-align:left">ANSI-16, <code>Color::Reset</code>, <code>NO_COLOR</code></td>
+<td style="text-align:left">Fixed 24-bit hex fills</td>
+<td style="text-align:left">Readable over translucent compositors and any terminal theme</td>
+</tr>
+<tr>
+<td style="text-align:left">Navigation</td>
+<td style="text-align:left">Mouse first, plus arrows, <code>Tab</code> and <code>Space</code></td>
+<td style="text-align:left">Vim modal keys</td>
+<td style="text-align:left">Easy to discover, and fast for fader work</td>
+</tr>
+<tr>
+<td style="text-align:left">Separation</td>
+<td style="text-align:left">One six-stem pass and a live <code>custom_mix</code></td>
+<td style="text-align:left">Preset mode cards (<code>Karaoke</code>, <code>Drums Only</code>)</td>
+<td style="text-align:left">You wait for separation once and then control every stem</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<ol>
+<li><strong>Resize and row counts.</strong> Shrinking a split reduces the visible rows (<code>visible_height</code>). Every scroll index and row painter must clamp to the rendered height and not assume a minimum size.</li>
+<li><strong>Pasted URLs arrive as one event.</strong> Terminals send bracketed paste (<code>Event::Paste(String)</code> via <code>EnableBracketedPaste</code>) instead of single <code>KeyCode::Char</code> events. Handling both <code>Event::Paste</code> and <code>Ctrl+V</code> (<code>arboard</code>) gives fast paste on X11, Wayland and Windows Terminal.</li>
+<li><strong>VU meters without locking audio.</strong> <code>AudioPlayer</code> writes raw instantaneous peaks to <code>MixerTrack::current_peak</code> inside the audio callback. The UI samples them every 50 ms, so the bars animate smoothly and the callback never waits on a lock.</li>
+</ol>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/projects/fray/" class="wikilink">fray</a></li>
+<li><a href="/projects/fray/pure-rust-audio-and-stft-pipeline/" class="wikilink">Pure-Rust Audio and STFT Pipeline</a></li>
+<li><a href="/projects/fray/neural-models-and-onnx-runtime-engine/" class="wikilink">Neural Models and ONNX Runtime Engine</a></li>
+<li><a href="/projects/fray/distribution-media-downloader-and-architecture-decisions/" class="wikilink">Distribution, Media Downloader, and Architecture Decisions</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/fray/distribution-media-downloader-and-architecture-decisions/">Distribution, Media Downloader, and Architecture Decisions</a><p>How fray manages its own yt-dlp, packages for NixOS, builds on three operating systems and handles licences.</p></div></li><li><span class="stage stage-seedling" title="Seedling"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M12 15c0-2-1.5-4-5-4 0 2.5 1.5 4 5 4z"/></svg></span><div><a href="/projects/fray/">fray</a><p>A single-binary Rust terminal app that splits a song into six stems and lets you mix them live, with no cloud and no Python.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/fray/neural-models-and-onnx-runtime-engine/">Neural Models and ONNX Runtime Engine</a><p>How fray picks a model, reads its tensor contract at runtime, loads ONNX Runtime safely and chooses a hardware provider.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/fray/pure-rust-audio-and-stft-pipeline/">Pure-Rust Audio and STFT Pipeline</a><p>How fray decodes, resamples, transforms and mixes audio in Rust without Python, and the edge cases that broke early versions.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#what-goes-wrong-in-a-typical-ratatui-app">What goes wrong in a typical ratatui app</a></li><li class="l2"><a href="#terminalguard">TerminalGuard</a></li><li class="l2"><a href="#hitmap">HitMap</a></li><li class="l2"><a href="#theme">Theme</a></li><li class="l2"><a href="#screens">Screens</a></li><li class="l2"><a href="#design-choices">Design choices</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 114 63 100 60 74"/><g class="leaves"><ellipse cx="49.8" cy="123.8" rx="12" ry="5.0" transform="rotate(28 49.8 123.8)"/><ellipse cx="71.9" cy="107.1" rx="14" ry="5.9" transform="rotate(-28 71.9 107.1)"/><ellipse cx="46.4" cy="90.4" rx="16" ry="6.7" transform="rotate(28 46.4 90.4)"/><ellipse cx="70.2" cy="77.8" rx="12" ry="5.0" transform="rotate(-28 70.2 77.8)"/></g><ellipse class="bud" cx="60" cy="66" rx="6" ry="10"/></g></svg><p><b>Budding</b>Taking shape.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

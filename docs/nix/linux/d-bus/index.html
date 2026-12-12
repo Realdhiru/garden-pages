@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>D-Bus · garden</title>
+<meta name="description" content="The message bus that connects system daemons, compositors and desktop applications on Linux.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/linux/d-bus/">
+<meta property="og:title" content="D-Bus">
+<meta property="og:description" content="The message bus that connects system daemons, compositors and desktop applications on Linux.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/linux/d-bus/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/linux/">Linux foundations</a><i>/</i><span>D-Bus</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>5 min read</span></div><h1>D-Bus</h1><p class="lede">The message bus that connects system daemons, compositors and desktop applications on Linux.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/linux/">linux</a><a href="/tags/dbus/">dbus</a><a href="/tags/ipc/">ipc</a><a href="/tags/desktop/">desktop</a><a href="/tags/systemd/">systemd</a><a href="/tags/protocols/">protocols</a><a href="/tags/busctl/">busctl</a></span></div></header>
+<div class="prose"><p>D-Bus is the standard Linux inter-process communication bus providing a typed, binary RPC and publish/subscribe messaging system. It connects system daemons (systemd, NetworkManager, UPower), desktop compositors, and graphical user applications across a unified communication fabric.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many developers perceive D-Bus as a slow, bloated abstraction, choosing instead to parse CLI output in periodic bash scripts (<code>while true; do upower -i ...; sleep 1; done</code>) or write ad-hoc text protocols over raw sockets.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>Periodic Shell Polling Wakeups</strong>: Running <code>upower</code>, <code>wpctl</code>, or <code>nmcli</code> in bash loops spawns multiple subprocesses per second. Each spawn forces fork/exec transitions, page faults, and dynamically links C libraries, destroying CPU package sleep states and draining laptop batteries.</li>
+<li><strong>Synchronous UI Blocking</strong>: Calling synchronous D-Bus methods from the main graphical UI or render thread. If the target daemon (e.g., a slow network manager or hung disk daemon) blocks, the entire desktop interface freezes completely until the D-Bus timeout expires (default: 25 seconds).</li>
+<li><strong>Missing Signal Subscriptions</strong>: Polling property values instead of subscribing to standard D-Bus <code>PropertiesChanged</code> signals. Services broadcast exact hardware updates immediately upon physical change; polling introduces latency while wasting CPU cycles.</li>
+</ol>
+<h2 id="bus-hierarchy-system-bus-vs-session-bus">Bus Hierarchy: System Bus vs. Session Bus</h2>
+<p>Linux maintains two distinct bus environments separated by security boundaries:</p>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| Session Bus (Per-User Login Session)                                    |
+| Endpoint: $XDG_RUNTIME_DIR/bus (unix:path=/run/user/1000/bus)            |
+| Scope: Desktop UI, Notifications, MPRIS media, File portals, Shell      |
+| Peers: Unprivileged processes belonging to the logged-in user           |
++-------------------------------------------------------------------------+
+                                    |
+                          Desktop Sandboxes / UI
+                                    |
++-------------------------------------------------------------------------+
+| System Bus (Host-Wide Machine Singleton)                                |
+| Endpoint: unix:path=/run/dbus/system_bus_socket                         |
+| Scope: Hardware state, Power, Network interfaces, Systemd units, Auth   |
+| Peers: System daemons (root/messagebus) + Client query requests         |
+| Access: Strictly mediated by XML security policies (/etc/dbus-1/)       |
++-------------------------------------------------------------------------+
+</code></pre>
+<h3 id="security-mediation-on-the-system-bus">Security Mediation on the System Bus</h3>
+<p>The System Bus daemon enforces strict XML access control policies placed in <code>/etc/dbus-1/system.d/</code>. These policies dictate which UNIX UIDs can own specific bus names, send method calls, or receive broadcasts. The Session Bus has no XML restrictions; any process owned by that user can connect and communicate.</p>
+<h2 id="core-d-bus-concepts-and-data-model">Core D-Bus Concepts and Data Model</h2>
+<p>D-Bus represents communication endpoints through an object-oriented addressing hierarchy:</p>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| 1. Bus Name: Identifies the Connection (e.g. org.mpris.MediaPlayer2.mpv)|
+|    |                                                                    |
+|    +--&gt; 2. Object Path: Identifies the Entity (e.g. /org/mpris/Media...) |
+|            |                                                            |
+|            +--&gt; 3. Interface: Contract/Namespace (org.mpris.MediaPlayer2)|
+|                    |                                                    |
+|                    +--&gt; 4. Member: Method or Signal (PlayPause, Title)  |
++-------------------------------------------------------------------------+
+</code></pre>
+<h3 id="bus-names-connections">Bus Names (Connections)</h3>
+<ul>
+<li><strong>Unique Name</strong>: Automatically assigned by the bus upon connection. Begins with a colon (e.g. <code>:1.42</code>). Guaranteed to be unique across the lifetime of the bus.</li>
+<li><strong>Well-Known Name</strong>: Human-readable reverse-domain alias requested by a service (e.g., <code>org.freedesktop.Notifications</code>, <code>org.freedesktop.UPower</code>). Allows clients to locate services without knowing their dynamic unique ID.</li>
+</ul>
+<h3 id="object-paths">Object Paths</h3>
+<p>A slash-separated path identifying an object within a service's internal state tree:</p>
+<ul>
+<li><code>/</code></li>
+<li><code>/org/freedesktop/NetworkManager/Devices/0</code></li>
+<li><code>/org/freedesktop/systemd1/unit/sshd_2eservice</code></li>
+</ul>
+<h3 id="interfaces">Interfaces</h3>
+<p>A named grouping of methods, signals, and properties. An object path can implement multiple interfaces simultaneously:</p>
+<ul>
+<li>Standard universal interface: <code>org.freedesktop.DBus.Introspectable</code> (returns XML describing all methods/signals on that object).</li>
+<li>Standard property interface: <code>org.freedesktop.DBus.Properties</code> (provides <code>Get</code>, <code>Set</code>, <code>GetAll</code>).</li>
+<li>Application-specific interface: <code>org.freedesktop.Notifications</code>.</li>
+</ul>
+<h3 id="members-methods-vs-signals">Members: Methods vs. Signals</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Member Type</th>
+<th style="text-align:left">Direction</th>
+<th style="text-align:left">Communication Pattern</th>
+<th style="text-align:left">Return Value</th>
+<th style="text-align:left">Use Case</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Method Call</strong></td>
+<td style="text-align:left">Client <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\rightarrow</annotation></semantics></math></span> Server</td>
+<td style="text-align:left">Point-to-Point (RPC)</td>
+<td style="text-align:left">Method Return or Error</td>
+<td style="text-align:left">Trigger action (<code>Pause()</code>, <code>Reboot()</code>)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Signal</strong></td>
+<td style="text-align:left">Server <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\rightarrow</annotation></semantics></math></span> Clients</td>
+<td style="text-align:left">Broadcast (Publish/Subscribe)</td>
+<td style="text-align:left">None (Asynchronous event)</td>
+<td style="text-align:left">State changes (<code>PropertiesChanged</code>)</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="native-linux-broker-architecture-dbus-daemon-vs-dbus-broker">Native Linux Broker Architecture: <code>dbus-daemon</code> vs <code>dbus-broker</code></h2>
+<ul>
+<li><strong><code>dbus-daemon</code> (Reference Implementation)</strong>: Centralized userspace routing process. Suffers from global locking, high context switching overhead, and potential Denial of Service (DoS) under high message throughput.</li>
+<li><strong><code>dbus-broker</code> (High-Performance Modern Broker)</strong>: Built natively for the Linux kernel:
+<ul>
+<li>Subdivides the broker into a launcher and an accounting core.</li>
+<li>Relies entirely on <code>epoll</code>, <code>SO_PEERCRED</code> socket credentials, and Linux IPC ring buffers.</li>
+<li>Guarantees deterministic message queuing: if a rogue application floods the bus, only that application's queue is throttled; critical desktop notifications and systemd messages pass without delay.</li>
+</ul>
+</li>
+</ul>
+<h2 id="low-level-inspection-and-cli-debugging">Low-Level Inspection and CLI Debugging</h2>
+<p>Modern Linux systems provide <code>busctl</code> (part of systemd) for native D-Bus manipulation without heavy scripting tools:</p>
+<h3 id="practical-busctl-commands">Practical <code>busctl</code> Commands</h3>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 1. List all active well-known and unique names on the session bus</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">busctl</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --user</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> list</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 2. Introspect all interfaces, methods, and signals on an object path</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">busctl</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --user</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> introspect</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> org.freedesktop.Notifications</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /org/freedesktop/Notifications</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 3. Read a specific property value directly</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">busctl</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --user</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> get-property</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> org.mpris.MediaPlayer2.mpv</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> \</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">  /org/mpris/MediaPlayer2</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> org.mpris.MediaPlayer2.Player</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> PlaybackStatus</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 4. Monitor live D-Bus traffic in real-time (pure event capture)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">busctl</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --user</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> monitor</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> org.freedesktop.Notifications</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 5. Call a remote method with arguments</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">busctl</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --user</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> call</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> org.freedesktop.Notifications</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> \</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">  /org/freedesktop/Notifications</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> org.freedesktop.Notifications</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> \</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">  Notify</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> susssasa{sv}i</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "my_app"</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 0</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ""</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "Alert"</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "Battery 10%"</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "[]"</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "{}"</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -1</span></span>
+<span class="line"></span></code></pre><h2 id="desktop-ipc-options-compared">Desktop IPC Options compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Transport</th>
+<th style="text-align:left">Type Safety</th>
+<th style="text-align:left">Overhead</th>
+<th style="text-align:left">Discovery</th>
+<th style="text-align:left">Multiplexing</th>
+<th style="text-align:left">Typical Use Case</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>D-Bus</strong></td>
+<td style="text-align:left">High (Marshaled types)</td>
+<td style="text-align:left">Medium (~10–25 µs)</td>
+<td style="text-align:left">Built-in (Well-known names)</td>
+<td style="text-align:left">Multi-client bus</td>
+<td style="text-align:left">Desktop integration, hardware daemons, MPRIS</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Raw AF_UNIX</strong></td>
+<td style="text-align:left">None (Raw bytes)</td>
+<td style="text-align:left">Low (~1–3 µs)</td>
+<td style="text-align:left">Filesystem path only</td>
+<td style="text-align:left">1-to-1 connection</td>
+<td style="text-align:left">Compositor protocols (Wayland), Audio (PipeWire)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>FIFO / Pipe</strong></td>
+<td style="text-align:left">None (Stream)</td>
+<td style="text-align:left">Low (~1 µs)</td>
+<td style="text-align:left">Filesystem path only</td>
+<td style="text-align:left">Unidirectional stream</td>
+<td style="text-align:left">Shell pipelining, simple triggers</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>File Polling</strong></td>
+<td style="text-align:left">None (Raw file)</td>
+<td style="text-align:left">Extremely High</td>
+<td style="text-align:left">Filesystem path</td>
+<td style="text-align:left">None</td>
+<td style="text-align:left">Naive scripts (Antipattern; destroys battery)</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="synchronous-d-bus-timeout-freezes-desktop-ui">Synchronous D-Bus Timeout Freezes Desktop UI</h3>
+<ul>
+<li><strong>Symptom</strong>: QuickShell, Waybar, or an application UI completely freezes for exactly 25 seconds when a device is unplugged or an audio player closes.</li>
+<li><strong>Cause</strong>: The UI code issued a blocking synchronous method call (<code>GetProperty</code> or <code>PlayPause</code>) to a service that terminated or hung. The calling thread blocks until the D-Bus library's internal timeout (25,000ms) elapses.</li>
+<li><strong>Fix</strong>: Never call D-Bus methods synchronously on a UI or event-loop thread. Always use asynchronous callbacks or listen to <code>PropertiesChanged</code> broadcast signals to update cached local state.</li>
+</ul>
+<h3 id="missing-dbus-session-bus-address-in-headless-ssh-sessions">Missing <code>$DBUS_SESSION_BUS_ADDRESS</code> in Headless/SSH Sessions</h3>
+<ul>
+<li><strong>Symptom</strong>: Running a desktop command over SSH or a systemd user timer fails with: <code>Cannot autolaunch D-Bus without X11 $DISPLAY</code> or <code>Failed to connect to bus: No such file or directory</code>.</li>
+<li><strong>Cause</strong>: The process environment lacks <code>DBUS_SESSION_BUS_ADDRESS</code>.</li>
+<li><strong>Fix</strong>: Explicitly export the canonical systemd user bus address:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">export</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> DBUS_SESSION_BUS_ADDRESS</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"unix:path=/run/user/$(</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">id</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -u</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">)/bus"</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/linux/ipc-and-event-systems/" class="wikilink">IPC and event systems</a></li>
+<li><a href="/docs/nix/linux/linux-foundations/" class="wikilink">Linux foundations</a></li>
+<li><a href="/docs/nix/linux/power-and-event-design/" class="wikilink">Power and event design</a></li>
+<li><a href="/docs/nix/desktop/wayland-architecture/" class="wikilink">Wayland architecture</a></li>
+<li><a href="/docs/nix/linux/boot-init-and-systemd/" class="wikilink">Boot, init and systemd</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/blog/replacing-timers-with-events-in-a-desktop-shell/">Replacing timers with events in a desktop shell</a><p>How my QuickShell widgets went from polling loops to file watchers, systemd timers and animations, and what each swap saved.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/dynamic-linking-and-the-stat-storm/">Dynamic linking and the stat storm</a><p>Why a store-based system makes the dynamic linker slow, and how RUNPATH changes library lookup.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/packaging/elf-binaries-and-patchelf/">ELF binaries and patchelf</a><p>How ELF binaries find their linker and libraries, and how patchelf makes foreign binaries run on NixOS.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/desktop/linux-graphics-stack-drm-and-kms/">Linux graphics stack, DRM and KMS</a><p>How the kernel's DRM and KMS subsystems separate rendering from scanout and talk to the display.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/boot-init-and-systemd/">Boot, init and systemd</a><p>The path from firmware to a running system, and how systemd builds the service graph.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/ipc-and-event-systems/">IPC and event systems</a><p>The kernel mechanisms processes use to exchange data and wait for events, from pipes to epoll.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/power-and-event-design/">Power and event design</a><p>CPU and PCIe power states, why racing to sleep saves energy, and why event-driven software beats polling.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/nixos-desktop/quickshell-problems/">QuickShell Problems</a><p>Network tab that did nothing, duplicate bars from a lock wrapper, a daemon that logged &quot;Unknown&quot;, and the desk notes widget.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/desktop/wayland-architecture/">Wayland architecture</a><p>Wayland is a protocol, not a server. This explains how compositors, clients and the kernel fit together.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#bus-hierarchy-system-bus-vs-session-bus">Bus Hierarchy: System Bus vs. Session Bus</a></li><li class="l3"><a href="#security-mediation-on-the-system-bus">Security Mediation on the System Bus</a></li><li class="l2"><a href="#core-d-bus-concepts-and-data-model">Core D-Bus Concepts and Data Model</a></li><li class="l3"><a href="#bus-names-connections">Bus Names (Connections)</a></li><li class="l3"><a href="#object-paths">Object Paths</a></li><li class="l3"><a href="#interfaces">Interfaces</a></li><li class="l3"><a href="#members-methods-vs-signals">Members: Methods vs. Signals</a></li><li class="l2"><a href="#native-linux-broker-architecture-dbus-daemon-vs-dbus-broker">Native Linux Broker Architecture: dbus-daemon vs dbus-broker</a></li><li class="l2"><a href="#low-level-inspection-and-cli-debugging">Low-Level Inspection and CLI Debugging</a></li><li class="l3"><a href="#practical-busctl-commands">Practical busctl Commands</a></li><li class="l2"><a href="#desktop-ipc-options-compared">Desktop IPC Options compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#synchronous-d-bus-timeout-freezes-desktop-ui">Synchronous D-Bus Timeout Freezes Desktop UI</a></li><li class="l3"><a href="#missing-dbus-session-bus-address-in-headless-ssh-sessions">Missing $DBUS_SESSION_BUS_ADDRESS in Headless/SSH Sessions</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 114 63 100 60 74"/><g class="leaves"><ellipse cx="49.8" cy="123.8" rx="12" ry="5.0" transform="rotate(28 49.8 123.8)"/><ellipse cx="71.9" cy="107.1" rx="14" ry="5.9" transform="rotate(-28 71.9 107.1)"/><ellipse cx="46.4" cy="90.4" rx="16" ry="6.7" transform="rotate(28 46.4 90.4)"/><ellipse cx="70.2" cy="77.8" rx="12" ry="5.0" transform="rotate(-28 70.2 77.8)"/></g><ellipse class="bud" cx="60" cy="66" rx="6" ry="10"/></g></svg><p><b>Budding</b>Taking shape.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

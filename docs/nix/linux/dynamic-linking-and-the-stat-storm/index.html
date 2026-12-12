@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dynamic linking and the stat storm · garden</title>
+<meta name="description" content="Why a store-based system makes the dynamic linker slow, and how RUNPATH changes library lookup.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/linux/dynamic-linking-and-the-stat-storm/">
+<meta property="og:title" content="Dynamic linking and the stat storm">
+<meta property="og:description" content="Why a store-based system makes the dynamic linker slow, and how RUNPATH changes library lookup.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/linux/dynamic-linking-and-the-stat-storm/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/linux/">Linux foundations</a><i>/</i><span>Dynamic linking and the stat storm</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>6 min read</span></div><h1>Dynamic linking and the stat storm</h1><p class="lede">Why a store-based system makes the dynamic linker slow, and how RUNPATH changes library lookup.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/linux/">linux</a><a href="/tags/elf/">elf</a><a href="/tags/dynamic-linking/">dynamic-linking</a><a href="/tags/ld-so/">ld-so</a><a href="/tags/runpath/">runpath</a><a href="/tags/stat-storm/">stat-storm</a><a href="/tags/guix/">guix</a><a href="/tags/patchelf/">patchelf</a><a href="/tags/performance/">performance</a></span></div></header>
+<div class="prose"><p>In traditional Linux distributions, dynamic library resolution relies on a global cache file (<code>/etc/ld.so.cache</code>) to locate shared objects in <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span> time. Because purely functional package managers reject global directory hierarchies in favor of isolated store paths, they force the dynamic linker to navigate deep <code>DT_RUNPATH</code> lists. In large dependency closures, this causes a severe I/O bottleneck known as the <strong>Stat Storm</strong>.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many developers assume that dynamic linking has negligible overhead on application launch—believing the Linux kernel immediately knows where every <code>.so</code> file lives in memory or on disk.</p>
+<h3 id="failure-modes-in-nix-and-isolated-stores">Failure Modes in Nix and Isolated Stores</h3>
+<ol>
+<li><strong>The Cold-Start Latency Wall (The Stat Storm)</strong>: On a system with cold filesystem caches, launching a large application (e.g. Inkscape, FreeCAD, or a large Python environment with NumPy and SciPy) takes 3–5 seconds simply doing millions of failed <code>stat(2)</code> syscalls across hundreds of isolated store directories before <code>main()</code> executes.</li>
+<li><strong>Path Explosion in <code>DT_RUNPATH</code></strong>: When a package has 80 transitive library dependencies, naive packaging scripts concatenate all 80 store paths into the binary's <code>DT_RUNPATH</code> string. Resolving the 80th library requires searching the preceding 79 directories sequentially.</li>
+<li><strong>Environment Pollution via <code>LD_LIBRARY_PATH</code></strong>: Attempting to fix missing libraries by exporting <code>LD_LIBRARY_PATH</code> breaks other programs on the system. Because dynamic lookup paths are global to the child process tree, a binary linked against GTK 3 can crash when forced to resolve GTK 4 libraries injected via the environment.</li>
+</ol>
+<h2 id="standard-elf-dynamic-library-resolution-pipeline">Standard ELF Dynamic Library Resolution Pipeline</h2>
+<p>When an Executable and Linking Format (ELF) binary is executed, the kernel maps its segments into virtual memory and passes control to the dynamic linker specified in the <code>PT_INTERP</code> header (conventionally <code>/lib64/ld-linux-x86-64.so.2</code> on traditional Linux, or <code>/nix/store/...-glibc-.../lib/ld-linux-x86-64.so.2</code> on NixOS).</p>
+<pre class="code"><code>Dynamic Linker Search Priority Order:
+  1. DT_RPATH in ELF dynamic section (Deprecated; checked before LD_LIBRARY_PATH)
+       │
+       v
+  2. LD_LIBRARY_PATH environment variable (Skipped for setuid binaries)
+       │
+       v
+  3. DT_RUNPATH in ELF dynamic section (Nix's primary binding mechanism)
+       │
+       v
+  4. /etc/ld.so.cache (System-wide binary index built by ldconfig; Empty on NixOS)
+       │
+       v
+  5. Default directories (/lib, /usr/lib; Non-existent on NixOS)
+</code></pre>
+<h3 id="the-traditional-optimization-etc-ld-so-cache">The Traditional Optimization: <code>/etc/ld.so.cache</code></h3>
+<p>On Debian or Fedora, running <code>ldconfig</code> parses all libraries in <code>/lib</code>, <code>/usr/lib</code>, and <code>/usr/local/lib</code>, serializing their paths into an indexed binary cache: <code>/etc/ld.so.cache</code>. When a program requests <code>libpng16.so.16</code>, the dynamic linker looks up the string in the binary cache and immediately issues a single <code>openat()</code> to <code>/usr/lib/x86_64-linux-gnu/libpng16.so.16</code>.</p>
+<h2 id="the-stat-storm-phenomenon">The Stat Storm Phenomenon</h2>
+<p>Because NixOS has no <code>/lib</code> or <code>/usr/lib</code>, and cannot maintain a single global <code>/etc/ld.so.cache</code> without breaking side-by-side coexistence of conflicting library versions, Nix relies strictly on <strong><code>DT_RUNPATH</code></strong>.</p>
+<h3 id="the-mathematical-complexity-of-the-stat-storm">The Mathematical Complexity of the Stat Storm:</h3>
+<p>Suppose an application links <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi></mrow><annotation encoding="application/x-tex">M</annotation></semantics></math></span> shared libraries, and its <code>DT_RUNPATH</code> contains <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span> distinct directories:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Worst-Case Lookup Operations</mtext><mo>=</mo><mi mathvariant="script">O</mi><mo stretchy="false">(</mo><mi>M</mi><mo>×</mo><mi>N</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{Worst-Case Lookup Operations} = \mathcal{O}(M \times N)</annotation></semantics></math></span>$</p>
+<pre class="code"><code>DT_RUNPATH = [
+  /nix/store/a1b2...-glibc/lib,
+  /nix/store/c3d4...-openssl/lib,
+  /nix/store/e5f6...-zlib/lib,
+  ... (97 additional paths) ...,
+  /nix/store/z9y8...-libpng/lib
+]
+
+To find 'libpng.so':
+  ld.so checks path 1:  stat(&quot;/nix/store/a1b2.../lib/libpng.so&quot;) -&gt; ENOENT (Fail)
+  ld.so checks path 2:  stat(&quot;/nix/store/c3d4.../lib/libpng.so&quot;) -&gt; ENOENT (Fail)
+  ld.so checks path 3:  stat(&quot;/nix/store/e5f6.../lib/libpng.so&quot;) -&gt; ENOENT (Fail)
+  ...
+  ld.so checks path 99: stat(&quot;/nix/store/z9y8.../lib/libpng.so&quot;) -&gt; SUCCESS (Found!)
+</code></pre>
+<p>For large graphical or scientific closures where <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi><mo>≈</mo><mn>150</mn></mrow><annotation encoding="application/x-tex">M \approx 150</annotation></semantics></math></span> and <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mo>≈</mo><mn>200</mn></mrow><annotation encoding="application/x-tex">N \approx 200</annotation></semantics></math></span>, the dynamic linker executes up to <strong>30,000 failed system calls</strong> during startup. On spinning disks or saturated SSD NVMe queues, this causes substantial cold-start stuttering (Courtès 2021).</p>
+<h2 id="architectural-solutions-nix-vs-gnu-guix">Architectural Solutions: Nix vs. GNU Guix</h2>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| Stat Storm Mitigations                                                 |
+|                                                                         |
+| 1. Nix:   patchelf --shrink-rpath (Strips dead search directories)       |
+| 2. Guix:  Per-Application ld.so.cache (Synthetic local binary cache)    |
+| 3. Linux: Kernel dentry caching (Mitigates warm runs; fails cold runs)  |
++-------------------------------------------------------------------------+
+</code></pre>
+<h3 id="nixs-approach-patchelf-shrink-rpath">Nix's Approach: <code>patchelf --shrink-rpath</code></h3>
+<p>During the <code>fixupPhase</code> of <code>stdenv.mkDerivation</code>, Nix invokes <code>patchelf --shrink-rpath</code> on all compiled ELF binaries:</p>
+<ul>
+<li>Nix scans the binary's <code>DT_NEEDED</code> list (the direct dynamic libraries required).</li>
+<li>It tests each directory in <code>DT_RUNPATH</code>.</li>
+<li>If a directory does not contain any library needed by that specific binary, <strong>that directory is stripped from <code>DT_RUNPATH</code></strong>.</li>
+<li><strong>Limitation</strong>: While this significantly minimizes <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span> for individual binaries, high-level wrapper binaries and interpreted runtimes (e.g. Python, Ruby, JVM) still retain massive search paths.</li>
+</ul>
+<h3 id="gnu-guixs-approach-the-per-application-ld-so-cache">GNU Guix's Approach: The Per-Application <code>ld.so.cache</code></h3>
+<p>Ludovic Courtès (2021) engineered an elegant architectural solution in GNU Guix:</p>
+<ul>
+<li>For complex packages, Guix synthesizes a private, per-application <code>ld.so.cache</code> file placed directly in the package's store path.</li>
+<li>The cache maps every requested library name to its exact <code>/gnu/store/...</code> directory in an <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span> hashtable.</li>
+<li>The binary's dynamic linker is configured to read this application-specific cache file before falling back to <code>DT_RUNPATH</code>.</li>
+<li><strong>Result</strong>: Cold startup time drops by up to <strong>80%</strong>, completely eliminating the stat storm while fully preserving pure functional store isolation.</li>
+</ul>
+<h2 id="early-binding-vs-late-binding">Early Binding vs. Late Binding</h2>
+<p>The mechanics of library binding fundamentally influence both update agility and performance (Zwinger §4.4.2):</p>
+<h3 id="early-binding-the-nix-default">Early Binding (The Nix Default)</h3>
+<ul>
+<li>Dependencies are bound early: exact store paths are embedded directly into <code>DT_RUNPATH</code> during the <code>fixupPhase</code>.</li>
+<li><strong>Advantages</strong>: 100% deterministic, no runtime surprises, referential transparency.</li>
+<li><strong>Disadvantages</strong>: A patch to <code>glibc</code> alters the store hash, forcing a rebuild of the entire downstream dependency graph (the mass rebuild problem).</li>
+</ul>
+<h3 id="late-binding">Late Binding</h3>
+<ul>
+<li>Dependencies are resolved late: binaries are compiled against a generic or baseline library interface, and the concrete physical implementation is dynamically resolved at execution time.</li>
+<li><strong>Where Late Binding is Mandatory in NixOS</strong>:
+<ul>
+<li><strong>OpenGL / Vulkan Driver Dispatch (<code>libGL.so</code>)</strong>: Graphics hardware drivers are machine-dependent. NixOS compiles applications against generic Mesa, but leaves <code>libGL</code> to be resolved at runtime via the impure path <code>/run/opengl-driver/lib</code>.</li>
+<li><strong>Python Ecosystem (<code>pyproject.nix</code>)</strong>: Python natively expects late binding via <code>sys.path</code>. Nixpkgs conventionally enforces early binding via <code>propagated-build-inputs</code> (baking paths into wrappers), but modern frameworks like <code>pyproject.nix</code> use dynamic virtual environments to restore late binding.</li>
+</ul>
+</li>
+</ul>
+<h2 id="library-resolution-strategies-compared">Library Resolution Strategies compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Method</th>
+<th style="text-align:left">Resolution Mechanism</th>
+<th style="text-align:left">Lookup Complexity</th>
+<th style="text-align:left">Cold-Start Overhead</th>
+<th style="text-align:left">Mass Rebuild Vulnerability</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Traditional Linux (<code>/usr/lib</code>)</strong></td>
+<td style="text-align:left">Global <code>/etc/ld.so.cache</code></td>
+<td style="text-align:left"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="script">O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\mathcal{O}(1)</annotation></semantics></math></span></td>
+<td style="text-align:left">Negligible</td>
+<td style="text-align:left">Low (In-place file overwrite)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Nix (<code>DT_RUNPATH</code> Default)</strong></td>
+<td style="text-align:left">Linear Directory Scanning</td>
+<td style="text-align:left"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="script">O</mi><mo stretchy="false">(</mo><mi>M</mi><mo>×</mo><mi>N</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\mathcal{O}(M \times N)</annotation></semantics></math></span></td>
+<td style="text-align:left"><strong>High (Stat Storm)</strong></td>
+<td style="text-align:left"><strong>High (Input hash cascading)</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Nix (<code>shrink-rpath</code>)</strong></td>
+<td style="text-align:left">Minimized Directory Scan</td>
+<td style="text-align:left"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="script">O</mi><mo stretchy="false">(</mo><mi>M</mi><mo>×</mo><msub><mi>N</mi><mtext>needed</mtext></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\mathcal{O}(M \times N_{\text{needed}})</annotation></semantics></math></span></td>
+<td style="text-align:left">Medium</td>
+<td style="text-align:left">High</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>GNU Guix (Per-App Loader Cache)</strong></td>
+<td style="text-align:left">Synthetic Store <code>ld.so.cache</code></td>
+<td style="text-align:left"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="script">O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\mathcal{O}(1)</annotation></semantics></math></span></td>
+<td style="text-align:left">Negligible</td>
+<td style="text-align:left">Moderate (Mitigated by Grafts)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Dynamic Wrapping (<code>LD_LIBRARY_PATH</code>)</strong></td>
+<td style="text-align:left">Shell wrapper script</td>
+<td style="text-align:left"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="script">O</mi><mo stretchy="false">(</mo><mi>M</mi><mo>×</mo><mi>N</mi><mo stretchy="false">)</mo><mo>+</mo><mtext>fork</mtext></mrow><annotation encoding="application/x-tex">\mathcal{O}(M \times N) + \text{fork}</annotation></semantics></math></span></td>
+<td style="text-align:left">High (Subprocess fork overhead)</td>
+<td style="text-align:left">Low</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-wrapper-process-forking-tax-on-cli-tools">The Wrapper Process Forking Tax on CLI Tools</h3>
+<ul>
+<li><strong>Symptom</strong>: Fast command-line utilities (e.g. <code>rg</code>, <code>fd</code>, <code>git</code>) feel sluggish when wrapped in shell scripts that export <code>LD_LIBRARY_PATH</code> or <code>PATH</code>.</li>
+<li><strong>Cause</strong>: Launching a shell script requires <code>fork()</code> and <code>execve()</code> of <code>/bin/sh</code> before the real binary executes. On high-frequency scripts called in loops (e.g. status bars or prompt generators), the fork overhead dominates runtime.</li>
+<li><strong>Fix</strong>: Avoid shell wrappers for hot-path binaries. Patch the binary directly with <code>patchelf --set-rpath</code> and <code>patchelf --set-interpreter</code> to eliminate the intermediate shell process entirely.</li>
+</ul>
+<h3 id="hardcoded-dt-rpath-overriding-ld-library-path">Hardcoded <code>DT_RPATH</code> Overriding <code>LD_LIBRARY_PATH</code></h3>
+<ul>
+<li><strong>Symptom</strong>: You attempt to debug an application by setting <code>LD_LIBRARY_PATH=/tmp/debug-libs ./app</code>, but the application continues to load the production libraries from <code>/nix/store/</code>.</li>
+<li><strong>Cause</strong>: The binary contains an obsolete <code>DT_RPATH</code> header instead of <code>DT_RUNPATH</code>. According to the ELF specification, the dynamic linker evaluates <code>DT_RPATH</code> <em>before</em> <code>LD_LIBRARY_PATH</code>.</li>
+<li><strong>Fix</strong>: Use <code>patchelf</code> to convert obsolete <code>DT_RPATH</code> entries to <code>DT_RUNPATH</code>:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">patchelf</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --to-rpath-list</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">$out</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">/bin/my-program"</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/linux/linux-foundations/" class="wikilink">Linux foundations</a></li>
+<li><a href="/docs/nix/packaging/elf-binaries-and-patchelf/" class="wikilink">ELF binaries and patchelf</a></li>
+<li><a href="/docs/nix/fundamentals/reference-tracking-and-closure-invariants/" class="wikilink">Reference Tracking and Closure Invariants</a></li>
+<li><a href="/docs/nix/fundamentals/content-addressing-trust-and-equivalence-classes/" class="wikilink">Content-Addressing, Trust, and Equivalence Classes</a></li>
+<li><a href="/docs/nix/packaging/packages-and-dev-environments/" class="wikilink">Packages and dev environments</a></li>
+<li><a href="/docs/nix/fundamentals/nix-mental-model/" class="wikilink">Nix Mental Model</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/blog/replacing-timers-with-events-in-a-desktop-shell/">Replacing timers with events in a desktop shell</a><p>How my QuickShell widgets went from polling loops to file watchers, systemd timers and animations, and what each swap saved.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/boot-init-and-systemd/">Boot, init and systemd</a><p>The path from firmware to a running system, and how systemd builds the service graph.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/d-bus/">D-Bus</a><p>The message bus that connects system daemons, compositors and desktop applications on Linux.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/ipc-and-event-systems/">IPC and event systems</a><p>The kernel mechanisms processes use to exchange data and wait for events, from pipes to epoll.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/references/">References</a><p>Standards, kernel documentation, POSIX references and official manuals behind the Linux and Nix notes.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#failure-modes-in-nix-and-isolated-stores">Failure Modes in Nix and Isolated Stores</a></li><li class="l2"><a href="#standard-elf-dynamic-library-resolution-pipeline">Standard ELF Dynamic Library Resolution Pipeline</a></li><li class="l3"><a href="#the-traditional-optimization-etc-ld-so-cache">The Traditional Optimization: /etc/ld.so.cache</a></li><li class="l2"><a href="#the-stat-storm-phenomenon">The Stat Storm Phenomenon</a></li><li class="l3"><a href="#the-mathematical-complexity-of-the-stat-storm">The Mathematical Complexity of the Stat Storm:</a></li><li class="l2"><a href="#architectural-solutions-nix-vs-gnu-guix">Architectural Solutions: Nix vs. GNU Guix</a></li><li class="l3"><a href="#nixs-approach-patchelf-shrink-rpath">Nix's Approach: patchelf --shrink-rpath</a></li><li class="l3"><a href="#gnu-guixs-approach-the-per-application-ld-so-cache">GNU Guix's Approach: The Per-Application ld.so.cache</a></li><li class="l2"><a href="#early-binding-vs-late-binding">Early Binding vs. Late Binding</a></li><li class="l3"><a href="#early-binding-the-nix-default">Early Binding (The Nix Default)</a></li><li class="l3"><a href="#late-binding">Late Binding</a></li><li class="l2"><a href="#library-resolution-strategies-compared">Library Resolution Strategies compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-wrapper-process-forking-tax-on-cli-tools">The Wrapper Process Forking Tax on CLI Tools</a></li><li class="l3"><a href="#hardcoded-dt-rpath-overriding-ld-library-path">Hardcoded DT_RPATH Overriding LD_LIBRARY_PATH</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 114 63 100 60 74"/><g class="leaves"><ellipse cx="49.8" cy="123.8" rx="12" ry="5.0" transform="rotate(28 49.8 123.8)"/><ellipse cx="71.9" cy="107.1" rx="14" ry="5.9" transform="rotate(-28 71.9 107.1)"/><ellipse cx="46.4" cy="90.4" rx="16" ry="6.7" transform="rotate(28 46.4 90.4)"/><ellipse cx="70.2" cy="77.8" rx="12" ry="5.0" transform="rotate(-28 70.2 77.8)"/></g><ellipse class="bud" cx="60" cy="66" rx="6" ry="10"/></g></svg><p><b>Budding</b>Taking shape.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

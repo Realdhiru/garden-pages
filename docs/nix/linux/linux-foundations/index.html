@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linux foundations · garden</title>
+<meta name="description" content="What a Linux distribution is made of, with the distribution-specific conventions stripped away.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/linux/linux-foundations/">
+<meta property="og:title" content="Linux foundations">
+<meta property="og:description" content="What a Linux distribution is made of, with the distribution-specific conventions stripped away.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/linux/linux-foundations/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/linux/">Linux foundations</a><i>/</i><span>Linux foundations</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>8 min read</span></div><h1>Linux foundations</h1><p class="lede">What a Linux distribution is made of, with the distribution-specific conventions stripped away.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/linux/">linux</a><a href="/tags/kernel/">kernel</a><a href="/tags/syscalls/">syscalls</a><a href="/tags/vfs/">vfs</a><a href="/tags/architecture/">architecture</a><a href="/tags/systems-engineering/">systems-engineering</a></span></div></header>
+<div class="prose"><p>A Linux distribution is an integrated operating system uniting the Linux monolithic kernel with userspace toolchains, shared runtime libraries, service managers, and policy layers. Understanding Linux requires stripping away distribution-specific conventions and inspecting how userspace interacts with kernel primitives.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many practitioners treat Linux as a collection of shell commands (<code>ls</code>, <code>cat</code>, <code>systemctl</code>) executing against a static hierarchy of files on disk.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>Confusing Filesystem Trees with Storage</strong>: Assuming every directory under <code>/</code> corresponds to physical disk blocks. In reality, pseudo-filesystems (<code>/proc</code>, <code>/sys</code>, <code>/dev</code>) represent live kernel data structures, device registries, and hardware buses synthesized dynamically by kernel drivers.</li>
+<li><strong>Treating File Paths as Object Identifiers</strong>: Assuming a path string (<code>/usr/bin/bash</code>) is the identity of an object. In the Linux Virtual Filesystem (VFS), directory entries (<strong>dentries</strong>) merely map human-readable strings to numeric <strong>inodes</strong>. Multiple paths can point to identical inodes (hardlinks), and unlinking a path does not delete file blocks until all open file descriptors close.</li>
+<li><strong>Ignoring the Kernel/Userspace Context Switch</strong>: Writing tight polling loops or high-frequency file reads without realizing that every interaction crosses hardware CPU privilege rings (Ring 3 to Ring 0). Excessive system call overhead induces CPU pipeline flushes, TLB thrashing, and cache pollution.</li>
+</ol>
+<h2 id="kernel-userspace-boundary-and-system-calls">Kernel/Userspace Boundary and System Calls</h2>
+<pre class="code"><code>+------------------------------------------------------------------------+
+| Userspace (Ring 3)                                                     |
+| Applications / Daemons / Shells                                        |
+|   |                                                                    |
+|   | glibc / musl wrapper (e.g. read(), write(), clone())               |
+|   v                                                                    |
++------------------------------------------------------------------------+
+| [SYSENTER / SYSCALL Instruction] -&gt; CPU transitions to Ring 0           |
++------------------------------------------------------------------------+
+| Kernel Space (Ring 0)                                                  |
+| System Call Handler (entry_64.S)                                       |
+|   |-&gt; Syscall Dispatch Table (sys_call_table)                          |
+|   |-&gt; sys_read() / sys_write() / sys_clone()                           |
+|   v                                                                    |
+| Kernel Subsystems: VFS / Process Scheduler / Memory Management / IPC   |
+|   v                                                                    |
+| Hardware Drivers (PCIe, NVMe, GPU, USB)                                |
++------------------------------------------------------------------------+
+</code></pre>
+<h3 id="the-system-call-mechanism">The System Call Mechanism</h3>
+<p>Userspace applications cannot access physical hardware, allocate raw physical memory pages, or communicate with other address spaces directly. They must transition execution into kernel mode via a <strong>System Call (syscall)</strong>:</p>
+<ol>
+<li><strong>Parameter Passing (x86_64 ABI)</strong>:
+<ul>
+<li>Syscall number placed in register <code>%rax</code> (e.g., <code>0</code> for <code>sys_read</code>, <code>1</code> for <code>sys_write</code>, <code>56</code> for <code>sys_clone</code>).</li>
+<li>Arguments passed in <code>%rdi</code>, <code>%rsi</code>, <code>%rdx</code>, <code>%r10</code>, <code>%r8</code>, <code>%r9</code>.</li>
+</ul>
+</li>
+<li><strong>Instruction Trap</strong>:
+<ul>
+<li>The CPU executes <code>syscall</code> (on x86_64), switching CPU privilege from Ring 3 (User) to Ring 0 (Kernel).</li>
+<li>Interrupt/trap vectors redirect execution to <code>entry_SYSCALL_64</code>.</li>
+</ul>
+</li>
+<li><strong>Kernel Stack Switch</strong>:
+<ul>
+<li>The kernel swaps the user stack pointer (<code>%rsp</code>) for the kernel thread stack (<code>per-CPU</code> TSS).</li>
+<li>Registers are saved to a <code>pt_regs</code> structure on the kernel stack.</li>
+</ul>
+</li>
+<li><strong>Dispatch Table Execution</strong>:
+<ul>
+<li>The kernel indexes <code>sys_call_table[%rax]</code> and executes the corresponding C function.</li>
+</ul>
+</li>
+<li><strong>Return to Userspace</strong>:
+<ul>
+<li>Return code placed in <code>%rax</code>. Negative values between <code>-1</code> and <code>-4095</code> represent standard POSIX error codes (<code>errno</code>, e.g., <code>-EPERM</code>, <code>-ENOENT</code>, <code>-EAGAIN</code>).</li>
+<li><code>sysretq</code> instruction restores Ring 3 privilege and user instruction pointer (<code>%rip</code>).</li>
+</ul>
+</li>
+</ol>
+<h3 id="virtual-dynamic-shared-object-vdso">Virtual Dynamic Shared Object (vDSO)</h3>
+<p>Certain frequent kernel queries do not require a full context switch:</p>
+<ul>
+<li><code>clock_gettime</code>, <code>gettimeofday</code>, <code>time</code>, <code>getcpu</code>.</li>
+<li>The kernel maps a shared read-only ELF page into every process address space (<code>[vdso]</code>).</li>
+<li>The C library calls this vDSO code directly in Ring 3, reading timing data exported by the kernel via TSC hardware registers without switching rings, reducing latency from ~100ns to ~5ns.</li>
+</ul>
+<h3 id="core-system-call-taxonomy">Core System Call Taxonomy</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Category</th>
+<th style="text-align:left">Primary System Calls</th>
+<th style="text-align:left">Low-Level Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Process Control</strong></td>
+<td style="text-align:left"><code>clone</code>, <code>execve</code>, <code>exit</code>, <code>wait4</code></td>
+<td style="text-align:left">Address space creation, binary execution, termination status</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>File Operations</strong></td>
+<td style="text-align:left"><code>openat</code>, <code>read</code>, <code>write</code>, <code>close</code>, <code>lseek</code></td>
+<td style="text-align:left">File descriptor acquisition, VFS buffer operations</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Memory Mapping</strong></td>
+<td style="text-align:left"><code>mmap</code>, <code>munmap</code>, <code>mprotect</code>, <code>brk</code></td>
+<td style="text-align:left">Page table allocation, shared memory mapping, heap growth</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>I/O Multiplexing</strong></td>
+<td style="text-align:left"><code>epoll_create1</code>, <code>epoll_ctl</code>, <code>epoll_wait</code>, <code>io_uring_enter</code></td>
+<td style="text-align:left">Scalable event notification across thousands of descriptors</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>IPC &amp; Signaling</strong></td>
+<td style="text-align:left"><code>pipe2</code>, <code>socket</code>, <code>bind</code>, <code>connect</code>, <code>rt_sigaction</code></td>
+<td style="text-align:left">Inter-process channels, network sockets, asynchronous signals</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="the-linux-virtual-filesystem-vfs-architecture">The Linux Virtual Filesystem (VFS) Architecture</h2>
+<p>The Linux VFS provides an object-oriented abstraction allowing POSIX system calls (<code>read</code>, <code>write</code>, <code>stat</code>) to operate uniformly across heterogeneous filesystems (ext4, btrfs, ZFS, tmpfs, procfs, sysfs).</p>
+<pre class="code"><code>                      +-------------------+
+                      | System Call Layer |
+                      | openat(), read()  |
+                      +---------+---------+
+                                |
+                                v
+                      +-------------------+
+                      |     VFS Layer     |
+                      | struct file       |
+                      | struct dentry     |
+                      | struct inode      |
+                      | struct super_block|
+                      +---------+---------+
+                                |
+       +------------------------+------------------------+
+       |                        |                        |
+       v                        v                        v
++--------------+         +--------------+         +--------------+
+|     ext4     |         |    btrfs     |         |    tmpfs     |
+| (Disk Blocks)|         | (B-Tree CoW) |         | (RAM Pages)  |
++--------------+         +--------------+         +--------------+
+</code></pre>
+<h3 id="the-four-primary-vfs-objects">The Four Primary VFS Objects</h3>
+<ol>
+<li><strong>Superblock (<code>struct super_block</code>)</strong>:
+<ul>
+<li>Represents an entire mounted filesystem.</li>
+<li>Stores block size, device metadata, filesystem flags, and pointers to filesystem operations (<code>s_op</code>).</li>
+</ul>
+</li>
+<li><strong>Inode (<code>struct inode</code>)</strong>:
+<ul>
+<li>Represents a specific filesystem object (regular file, directory, socket, FIFO, character/block device).</li>
+<li>Contains: inode number, file size, access permissions (POSIX mode <code>rwxrwxrwx</code>), owner UID/GID, timestamps (atime, mtime, ctime), number of hard links (<code>i_nlink</code>), and pointers to data blocks.</li>
+<li><strong>Crucial Invariant</strong>: An inode contains no filename string. Filenames exist only inside directory structures.</li>
+</ul>
+</li>
+<li><strong>Directory Entry (<code>struct dentry</code>)</strong>:
+<ul>
+<li>Represents a component of a path string and binds a filename string to an inode number.</li>
+<li>Cached in memory inside the <strong>dentry cache (dcache)</strong> to prevent continuous disk lookups during path resolution.</li>
+<li>Has pointers to parent and child dentries, forming the in-memory tree topology.</li>
+</ul>
+</li>
+<li><strong>File Object (<code>struct file</code>)</strong>:
+<ul>
+<li>Represents an open instance of an inode held by a running process.</li>
+<li>Contains: current read/write byte offset (<code>f_pos</code>), access flags (<code>O_RDONLY</code>, <code>O_NONBLOCK</code>), reference count, and file operations table (<code>f_op</code>).</li>
+<li>Multiple file objects held by different processes can refer to the exact same dentry and inode.</li>
+</ul>
+</li>
+</ol>
+<h3 id="hard-links-vs-symbolic-links">Hard Links vs. Symbolic Links</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Property</th>
+<th style="text-align:left">Hard Link (<code>linkat</code>)</th>
+<th style="text-align:left">Symbolic Link (<code>symlinkat</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Inode Identity</strong></td>
+<td style="text-align:left">Shares identical inode number as the target</td>
+<td style="text-align:left">Allocates an independent inode with <code>S_IFLNK</code> type</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Data Storage</strong></td>
+<td style="text-align:left">Points directly to existing disk blocks</td>
+<td style="text-align:left">Stores target path string inside inode (fast symlink) or data block</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Filesystem Boundaries</strong></td>
+<td style="text-align:left">Restricted to the same filesystem / mount point</td>
+<td style="text-align:left">Can cross filesystem and mount boundaries</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Target Deletion</strong></td>
+<td style="text-align:left">File data retained until link count drops to 0</td>
+<td style="text-align:left">Target deletion creates a broken/dangling link</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Directories</strong></td>
+<td style="text-align:left">Forbidden to prevent cyclic graph loops in VFS</td>
+<td style="text-align:left">Permitted across any path</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="virtual-and-pseudo-filesystem-registries">Virtual and Pseudo-Filesystem Registries</h2>
+<h3 id="proc-the-process-and-kernel-state-filesystem"><code>/proc</code>: The Process and Kernel State Filesystem</h3>
+<p><code>procfs</code> is a memory-only pseudo-filesystem exposing live kernel task structures and kernel tuning knobs:</p>
+<ul>
+<li><code>/proc/[pid]/cmdline</code>: Null-separated command arguments.</li>
+<li><code>/proc/[pid]/environ</code>: Process environment variables.</li>
+<li><code>/proc/[pid]/fd/</code>: Directory of numeric symlinks pointing to open file paths and sockets.</li>
+<li><code>/proc/[pid]/maps</code>: Memory map displaying address ranges, permissions (<code>rwxp</code>), and mapped ELF segments.</li>
+<li><code>/proc/[pid]/status</code>: High-level operational telemetry (state, VmSize, VmRSS, voluntary context switches).</li>
+<li><code>/proc/sys/</code>: Writable kernel runtime knobs (<code>sysctl</code>). Modifying <code>/proc/sys/vm/swappiness</code> directly changes the kernel memory scanner's aggressiveness without rebooting.</li>
+</ul>
+<h3 id="sys-the-kernel-device-and-driver-model-sysfs"><code>/sys</code>: The Kernel Device and Driver Model (sysfs)</h3>
+<p><code>sysfs</code> exports a unified tree of hardware buses, devices, and drivers:</p>
+<ul>
+<li><code>/sys/class/</code>: Functional device classes (power_supply, backlight, net, drm).</li>
+<li><code>/sys/devices/</code>: Physical topology of buses (PCI, USB, I2C, ACPI).</li>
+<li>Writing ASCII values to sysfs attribute files acts as hardware RPC (e.g. <code>echo 1 &gt; /sys/class/backlight/.../brightness</code>).</li>
+</ul>
+<h3 id="dev-device-nodes-and-devtmpfs"><code>/dev</code>: Device Nodes and devtmpfs</h3>
+<p>Contains character devices (byte streams without buffering, e.g., <code>/dev/tty</code>, <code>/dev/urandom</code>) and block devices (addressable blocks, e.g., <code>/dev/nvme0n1</code>). Managed by <code>devtmpfs</code> (kernel creates nodes automatically) and orchestrated by <code>udev</code> rules.</p>
+<h2 id="linux-filesystem-hierarchy-roles-compared">Linux Filesystem Hierarchy Roles compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Path</th>
+<th style="text-align:left">Memory/Storage Type</th>
+<th style="text-align:left">Persistence Lifecycle</th>
+<th style="text-align:left">Purpose &amp; Operational Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>/etc</code></td>
+<td style="text-align:left">Disk (Storage)</td>
+<td style="text-align:left">Permanent across boots</td>
+<td style="text-align:left">Machine-wide system configuration. On NixOS, linked to store paths.</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>/var</code></td>
+<td style="text-align:left">Disk (Storage)</td>
+<td style="text-align:left">Permanent across boots</td>
+<td style="text-align:left">Variable service state: databases, logs (<code>/var/log</code>), caches.</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>/run</code></td>
+<td style="text-align:left">RAM (<code>tmpfs</code>)</td>
+<td style="text-align:left">Destroyed on reboot</td>
+<td style="text-align:left">Ephemeral runtime data: PID files, UNIX domain sockets, locks.</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>/tmp</code></td>
+<td style="text-align:left">RAM/Disk (<code>tmpfs</code>)</td>
+<td style="text-align:left">Destroyed on reboot/periodic</td>
+<td style="text-align:left">Ephemeral user scratchpad. Never store persistent daemon state here.</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>/dev</code></td>
+<td style="text-align:left">Kernel (<code>devtmpfs</code>)</td>
+<td style="text-align:left">Ephemeral (boot-built)</td>
+<td style="text-align:left">Character and block device endpoints.</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>/proc</code></td>
+<td style="text-align:left">Kernel (<code>procfs</code>)</td>
+<td style="text-align:left">Dynamic live kernel</td>
+<td style="text-align:left">Process state tables and <code>sysctl</code> knobs.</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>/sys</code></td>
+<td style="text-align:left">Kernel (<code>sysfs</code>)</td>
+<td style="text-align:left">Dynamic live kernel</td>
+<td style="text-align:left">Device topology, power controls, driver buses.</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>/nix</code></td>
+<td style="text-align:left">Disk (Storage)</td>
+<td style="text-align:left">Permanent across boots</td>
+<td style="text-align:left">Immutable Nix store (<code>/nix/store</code>) and generation profile roots.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-invisible-deleted-open-file">The &quot;Invisible&quot; Deleted Open File</h3>
+<ul>
+<li><strong>Symptom</strong>: <code>df -h</code> reports disk space is 100% full, but <code>du -sh /*</code> accounts for only 40% of disk capacity.</li>
+<li><strong>Cause</strong>: A process opened a log or temporary file, and an administrator deleted the path using <code>rm</code>. The dentry was unlinked, but the inode's link count remained <code>1</code> because the open file descriptor in <code>struct file</code> still holds a reference. The kernel cannot release the disk blocks until the holding process terminates or closes the descriptor.</li>
+<li><strong>Fix</strong>: Run <code>lsof +L1</code> to identify processes holding unlinked open files and restart the respective daemon.</li>
+</ul>
+<h3 id="inode-exhaustion-on-small-file-workloads">Inode Exhaustion on Small-File Workloads</h3>
+<ul>
+<li><strong>Symptom</strong>: <code>No space left on device</code> (POSIX error <code>ENOSPC</code>) occurs while <code>df -h</code> shows gigabytes of free disk capacity.</li>
+<li><strong>Cause</strong>: On traditional filesystems (ext4), the number of inodes is fixed at format time (<code>mkfs.ext4 -N</code>). Generating millions of small files consumes all inode slots, preventing any new file creation despite ample unallocated block space.</li>
+<li><strong>Diagnostic Command</strong>: Run <code>df -i</code> to inspect inode utilization percentages.</li>
+</ul>
+<h3 id="polling-pseudo-files-proc-and-sys-with-inotify">Polling Pseudo-Files (<code>/proc</code> and <code>/sys</code>) with inotify</h3>
+<ul>
+<li><strong>Symptom</strong>: Setting an <code>inotify</code> or <code>fsnotify</code> watch on <code>/sys/class/power_supply/BAT0/status</code> never triggers event callbacks when AC is unplugged.</li>
+<li><strong>Cause</strong>: Inotify hooks exist within VFS write execution paths. Pseudo-files are synthetic kernel callbacks; hardware drivers update internal register representations without executing VFS write routines.</li>
+<li><strong>Correct Approach</strong>: Listen to kernel <code>netlink</code> sockets emitting <code>uevent</code> signals from <code>udev</code>, or use dedicated D-Bus daemon signals (<code>org.freedesktop.UPower</code>).</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/linux/memory-management/" class="wikilink">Memory management</a></li>
+<li><a href="/docs/nix/linux/processes-threads-and-namespaces/" class="wikilink">Processes, threads and namespaces</a></li>
+<li><a href="/docs/nix/linux/ipc-and-event-systems/" class="wikilink">IPC and event systems</a></li>
+<li><a href="/docs/nix/linux/boot-init-and-systemd/" class="wikilink">Boot, init and systemd</a></li>
+<li><a href="/docs/nix/linux/power-and-event-design/" class="wikilink">Power and event design</a></li>
+<li><a href="/docs/nix/linux/netfilter-iptables-and-nftables/" class="wikilink">Netfilter, iptables and nftables</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/d-bus/">D-Bus</a><p>The message bus that connects system daemons, compositors and desktop applications on Linux.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/dynamic-linking-and-the-stat-storm/">Dynamic linking and the stat storm</a><p>Why a store-based system makes the dynamic linker slow, and how RUNPATH changes library lookup.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/packaging/elf-binaries-and-patchelf/">ELF binaries and patchelf</a><p>How ELF binaries find their linker and libraries, and how patchelf makes foreign binaries run on NixOS.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/desktop/linux-graphics-stack-drm-and-kms/">Linux graphics stack, DRM and KMS</a><p>How the kernel's DRM and KMS subsystems separate rendering from scanout and talk to the display.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/boot-init-and-systemd/">Boot, init and systemd</a><p>The path from firmware to a running system, and how systemd builds the service graph.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/d-bus/">D-Bus</a><p>The message bus that connects system daemons, compositors and desktop applications on Linux.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/dynamic-linking-and-the-stat-storm/">Dynamic linking and the stat storm</a><p>Why a store-based system makes the dynamic linker slow, and how RUNPATH changes library lookup.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/packaging/elf-binaries-and-patchelf/">ELF binaries and patchelf</a><p>How ELF binaries find their linker and libraries, and how patchelf makes foreign binaries run on NixOS.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/nixos/host-services-hardware-and-state/">Host services, hardware and state</a><p>Where a declarative NixOS configuration meets drivers and mutable machine state.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/ipc-and-event-systems/">IPC and event systems</a><p>The kernel mechanisms processes use to exchange data and wait for events, from pipes to epoll.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/desktop/linux-graphics-stack-drm-and-kms/">Linux graphics stack, DRM and KMS</a><p>How the kernel's DRM and KMS subsystems separate rendering from scanout and talk to the display.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/memory-management/">Memory management</a><p>How the kernel and MMU virtualise memory, with paging, page faults and the page cache.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/netfilter-iptables-and-nftables/">Netfilter, iptables and nftables</a><p>How the kernel hooks, tables and chains filter, route and rewrite packets.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/nix-trade-offs-and-limits/">Nix trade-offs and limits</a><p>What Nix does not give you, where it costs more than other tools and what it cannot control.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/desktop/pipewire-internals/">PipeWire internals</a><p>How PipeWire routes audio as a graph, with low latency and zero-copy buffers.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/power-and-event-design/">Power and event design</a><p>CPU and PCIe power states, why racing to sleep saves energy, and why event-driven software beats polling.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/processes-threads-and-namespaces/">Processes, threads and namespaces</a><p>How Linux represents tasks, schedules them and isolates them with namespaces and cgroups.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/references/">References</a><p>Standards, kernel documentation, POSIX references and official manuals behind the Linux and Nix notes.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/desktop/wayland-architecture/">Wayland architecture</a><p>Wayland is a protocol, not a server. This explains how compositors, clients and the kernel fit together.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#kernel-userspace-boundary-and-system-calls">Kernel/Userspace Boundary and System Calls</a></li><li class="l3"><a href="#the-system-call-mechanism">The System Call Mechanism</a></li><li class="l3"><a href="#virtual-dynamic-shared-object-vdso">Virtual Dynamic Shared Object (vDSO)</a></li><li class="l3"><a href="#core-system-call-taxonomy">Core System Call Taxonomy</a></li><li class="l2"><a href="#the-linux-virtual-filesystem-vfs-architecture">The Linux Virtual Filesystem (VFS) Architecture</a></li><li class="l3"><a href="#the-four-primary-vfs-objects">The Four Primary VFS Objects</a></li><li class="l3"><a href="#hard-links-vs-symbolic-links">Hard Links vs. Symbolic Links</a></li><li class="l2"><a href="#virtual-and-pseudo-filesystem-registries">Virtual and Pseudo-Filesystem Registries</a></li><li class="l3"><a href="#proc-the-process-and-kernel-state-filesystem">/proc: The Process and Kernel State Filesystem</a></li><li class="l3"><a href="#sys-the-kernel-device-and-driver-model-sysfs">/sys: The Kernel Device and Driver Model (sysfs)</a></li><li class="l3"><a href="#dev-device-nodes-and-devtmpfs">/dev: Device Nodes and devtmpfs</a></li><li class="l2"><a href="#linux-filesystem-hierarchy-roles-compared">Linux Filesystem Hierarchy Roles compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-invisible-deleted-open-file">The &quot;Invisible&quot; Deleted Open File</a></li><li class="l3"><a href="#inode-exhaustion-on-small-file-workloads">Inode Exhaustion on Small-File Workloads</a></li><li class="l3"><a href="#polling-pseudo-files-proc-and-sys-with-inotify">Polling Pseudo-Files (/proc and /sys) with inotify</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

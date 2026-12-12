@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wayland architecture · garden</title>
+<meta name="description" content="Wayland is a protocol, not a server. This explains how compositors, clients and the kernel fit together.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/desktop/wayland-architecture/">
+<meta property="og:title" content="Wayland architecture">
+<meta property="og:description" content="Wayland is a protocol, not a server. This explains how compositors, clients and the kernel fit together.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/desktop/wayland-architecture/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/desktop/">Wayland and desktop</a><i>/</i><span>Wayland architecture</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>6 min read</span></div><h1>Wayland architecture</h1><p class="lede">Wayland is a protocol, not a server. This explains how compositors, clients and the kernel fit together.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/wayland/">wayland</a><a href="/tags/compositor/">compositor</a><a href="/tags/hyprland/">hyprland</a><a href="/tags/protocols/">protocols</a><a href="/tags/desktop/">desktop</a><a href="/tags/xwayland/">xwayland</a><a href="/tags/layer-shell/">layer-shell</a></span></div></header>
+<div class="prose"><p>Wayland is an asynchronous, object-oriented display protocol and architecture replacing the 35-year-old X11 windowing system. Unlike X11, Wayland is not a standalone display server binary; it is an IPC specification that merges the display server, window manager, and compositor into a single unified process: the <strong>Wayland Compositor</strong>.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many users assume Wayland is a drop-in software program like <code>Xorg</code>, that installing a Wayland compositor immediately provides a complete desktop with status bars and notifications, or that Wayland makes screen capture impossible.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>The Isolated Global Surface Trap (Screen Capture &amp; Keyloggers)</strong>: Under X11, any connected client could query the entire root window's pixel contents and record keystrokes globally without user knowledge. Wayland isolates client surfaces: an application cannot see another application's window contents or intercept keystrokes intended for other windows. Operations like screen sharing, global keybindings, or clipboard managers require explicit protocol extensions (<code>wlr-screencopy</code>, XDG Desktop Portals).</li>
+<li><strong>Treating Wayland as a Complete Desktop</strong>: Assuming a compositor like Hyprland, Sway, or Weston includes panels, launchers, lockscreens, and volume dials. A compositor only manages display surfaces, inputs, and layouts. The desktop shell consists of external clients using specialized Wayland protocol extensions (e.g. <code>wlr_layer_shell_v1</code>).</li>
+<li><strong>Misinterpreting Refresh Rate vs. Frame Cadence</strong>: Believing that running a 120Hz or 240Hz OLED/LCD monitor guarantees that applications render at that speed. If an application's internal rendering loop takes 15ms to draw a frame, it presents at <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>60</mn><mtext>Hz</mtext></mrow><annotation encoding="application/x-tex">\approx 60\text{Hz}</annotation></semantics></math></span>, regardless of monitor capabilities.</li>
+</ol>
+<h2 id="architecture-x11-vs-wayland">Architecture: X11 vs. Wayland</h2>
+<pre class="code"><code>Traditional X11 Architecture (Indirection &amp; Redundant Copies)
+[ Client App ] ---&gt; (Render commands) ---&gt; [ X11 Server (Xorg) ]
+                                                  |
+                                                  | (Coordinates &amp; Window frame)
+                                                  v
+                                           [ Window Manager ]
+                                                  |
+                                                  | (Composited image)
+                                                  v
+                                           [ Compositor (picom) ]
+                                                  |
+                                                  v
+                                           [ Kernel / DRM / KMS ]
+
+Modern Wayland Architecture (Direct, Integrated Pipeline)
+[ Client App ] --- (Direct rendering via Vulkan/EGL) ---&gt; [ GPU Memory (DMA-BUF) ]
+       |                                                            |
+       | (Wayland Protocol: Commit buffer fd)                       |
+       v                                                            v
+[ Wayland Compositor (Display Server + Window Manager + Compositor) ]
+       |
+       | (Atomic DRM Mode Setting / Direct Scanout)
+       v
+[ Kernel / DRM / KMS / Hardware Scanout ]
+</code></pre>
+<h3 id="why-x11-was-deprecated">Why X11 Was Deprecated</h3>
+<ul>
+<li><strong>Every Frame Was an Indirection</strong>: In X11, applications sent drawing commands to the X server, which rendered them, told the window manager, and then sent damage regions to a third-party compositor (<code>picom</code>) to blend onto the screen. Every frame passed through multiple context switches and socket round-trips.</li>
+<li><strong>Tearing by Design</strong>: X11 had no native synchronization with the display hardware's vertical blanking interval (VBLANK). Every pixel on the screen was prone to horizontal tearing.</li>
+<li><strong>Inherent Security Flaws</strong>: X11 lacked access control boundaries between clients. Any client could inject fake keypresses (<code>XSendEvent</code>) or spy on other windows.</li>
+</ul>
+<h2 id="the-wayland-protocol-wire-format-and-object-model">The Wayland Protocol Wire Format and Object Model</h2>
+<p>Wayland IPC operates over a standard UNIX domain stream socket (<code>$XDG_RUNTIME_DIR/wayland-0</code>).</p>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| Wayland Wire Protocol Header (32-bit aligned binary format)             |
+|                                                                         |
+|  0                   16                  24                  31 bit     |
+| +-------------------+-------------------+---------------------+         |
+| |             Sender Object ID (32 bits)                      |         |
+| +---------------------------------------+---------------------+         |
+| |       Message Byte Size (16 bits)     |   Opcode (16 bits)  |         |
+| +---------------------------------------+---------------------+         |
+| |             Payload Arguments (int, uint, string, fd...)    |         |
+| +-------------------------------------------------------------+         |
++-------------------------------------------------------------------------+
+</code></pre>
+<h3 id="core-primitives">Core Primitives</h3>
+<ol>
+<li><strong>Objects and Interfaces</strong>:
+<ul>
+<li>Both client and compositor track remote proxy objects identified by 32-bit integers.</li>
+<li>Initial bootstrap object: <code>wl_display</code> (always Object ID <code>1</code>).</li>
+</ul>
+</li>
+<li><strong><code>wl_registry</code></strong>:
+<ul>
+<li>The discovery registry. The compositor advertises its supported global interfaces (e.g. <code>wl_compositor</code>, <code>wl_shm</code>, <code>linux_dmabuf_v1</code>, <code>xdg_wm_base</code>), and the client binds to the interfaces it needs.</li>
+</ul>
+</li>
+<li><strong><code>wl_surface</code></strong>:
+<ul>
+<li>A rectangular box of content that can be displayed on screen. A surface has no position, window borders, or decorations on its own.</li>
+</ul>
+</li>
+<li><strong><code>wl_buffer</code></strong>:
+<ul>
+<li>A memory buffer containing raw pixel data (either shared memory <code>wl_shm</code> or hardware GPU <code>linux_dmabuf</code>).</li>
+</ul>
+</li>
+</ol>
+<h2 id="the-client-compositor-frame-presentation-lifecycle">The Client/Compositor Frame Presentation Lifecycle</h2>
+<p>The frame lifecycle guarantees that every frame is rendered smoothly and synchronized with the monitor's VBLANK interval (&quot;Every frame is perfect&quot;):</p>
+<pre class="code"><code>Client                                                  Compositor
+  |                                                          |
+  | 1. Renders frame into GPU Buffer (DMA-BUF)               |
+  | 2. wl_surface.attach(buffer_id)                          |
+  | 3. wl_surface.damage_buffer(x, y, w, h)                  |
+  | 4. callback = wl_surface.frame()                         |
+  | 5. wl_surface.commit()                                   |
+  |---------------------------------------------------------&gt;|
+  |                                                          | 6. Integrates surface
+  |                                                          |    into scene graph
+  |                                                          | 7. Waits for VBLANK
+  |                                                          | 8. Atomic DRM commit
+  |                                                          |    scans out frame
+  |             9. callback.done(timestamp)                  |
+  |&lt;---------------------------------------------------------|
+  | 10. Client wakes up and renders next frame               |
+</code></pre>
+<ol>
+<li><strong><code>attach</code></strong>: Links a rendered pixel buffer to the surface.</li>
+<li><strong><code>damage_buffer</code></strong>: Informs the compositor which sub-rectangle of pixels changed, allowing the compositor to skip re-rendering undamaged regions.</li>
+<li><strong><code>frame</code> callback</strong>: The client requests a throttle signal. The compositor only fires the <code>callback.done</code> event when it is ready for the client to draw the <em>next</em> frame.</li>
+<li><strong><code>commit</code></strong>: Atomically applies all pending state changes (buffer, damage, transforms) at once.</li>
+</ol>
+<h2 id="desktop-roles-xdg-shell-vs-layer-shell">Desktop Roles: XDG Shell vs. Layer Shell</h2>
+<p>Because a <code>wl_surface</code> has no concept of windows or desktop semantics, protocols define surface roles:</p>
+<h3 id="xdg-shell-application-windows"><code>xdg_shell</code>: Application Windows</h3>
+<ul>
+<li><strong><code>xdg_toplevel</code></strong>: A standard application window (can be maximized, minimized, tiled, floated, or fullscreened).</li>
+<li><strong><code>xdg_popup</code></strong>: Ephemeral surfaces parented to a toplevel window (context menus, dropdowns, tooltips).</li>
+</ul>
+<h3 id="wlr-layer-shell-v1-desktop-components"><code>wlr_layer_shell_v1</code>: Desktop Components</h3>
+<p>Designed for desktop shell widgets (status bars, notification toasts, wallpapers, app launchers). Surfaces are assigned to four specific vertical Z-order layers:</p>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| Overlay Layer: High-priority alerts, screen lock UI, critical warnings  |
++-------------------------------------------------------------------------+
+| Top Layer: Panels, status bars (TopBar), active app launchers           |
++-------------------------------------------------------------------------+
+| [ Normal Application Windows: xdg_toplevel (Tiling / Floating) ]        |
++-------------------------------------------------------------------------+
+| Bottom Layer: Persistent desktop widgets, system monitoring cards       |
++-------------------------------------------------------------------------+
+| Background Layer: Desktop wallpaper, ambient canvases                  |
++-------------------------------------------------------------------------+
+</code></pre>
+<ul>
+<li><strong>Exclusive Zones</strong>: A layer surface can request an exclusive margin (e.g. <code>exclusive_zone = 40</code>). The compositor automatically offsets the tiled window workspace so normal application windows never overlap the status bar.</li>
+</ul>
+<h2 id="xwayland-legacy-application-compatibility">XWayland: Legacy Application Compatibility</h2>
+<p>To support older applications that require the X11 protocol:</p>
+<ul>
+<li><strong>Rootless X Server</strong>: <code>XWayland</code> is a specialized X11 server running inside the Wayland session.</li>
+<li><strong>Surface Bridging</strong>: X11 client windows are mapped by XWayland into standard Wayland surfaces and handed to the Wayland compositor.</li>
+<li><strong>Limitations</strong>:
+<ul>
+<li>Fractional scaling can induce bilinear blur if the client does not support modern Wayland scaling protocols.</li>
+<li>Window positioning and global keyboard grab mechanisms of X11 are restricted by the host Wayland compositor.</li>
+</ul>
+</li>
+</ul>
+<h2 id="display-systems-compared">Display Systems compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Trait</th>
+<th style="text-align:left">X11 (Legacy)</th>
+<th style="text-align:left">Wayland Native</th>
+<th style="text-align:left">XWayland Compatibility</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Architecture</strong></td>
+<td style="text-align:left">Client / Server / WM / Compositor</td>
+<td style="text-align:left">Unified Compositor (All-in-one)</td>
+<td style="text-align:left">X11 Server nested in Wayland</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Tearing</strong></td>
+<td style="text-align:left">Common; requires tear-free hacks</td>
+<td style="text-align:left">Zero tearing by default (VSync)</td>
+<td style="text-align:left">Bounded by compositor policy</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Security Isolation</strong></td>
+<td style="text-align:left">None (Any client can log keys)</td>
+<td style="text-align:left">Complete isolation by default</td>
+<td style="text-align:left">Sandboxed to X11 applications</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Zero-Copy Graphics</strong></td>
+<td style="text-align:left">Limited</td>
+<td style="text-align:left">Native via DMA-BUF</td>
+<td style="text-align:left">Requires conversion to Wayland buffer</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Fractional Scaling</strong></td>
+<td style="text-align:left">Poor (Global DPI hacks)</td>
+<td style="text-align:left">Native (<code>wp_fractional_scale_v1</code>)</td>
+<td style="text-align:left">Stretched unless configured</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="headless-lockscreen-session-deadlocks">Headless Lockscreen Session Deadlocks</h3>
+<ul>
+<li><strong>Symptom</strong>: Triggering a Wayland lockscreen via a script or headless automation locks the session permanently; entering the correct password fails or freezes.</li>
+<li><strong>Cause</strong>: Lockscreen clients use <code>ext-session-lock-v1</code> or PAM credentials. Testing a lockscreen from an existing interactive terminal or background process disrupts the compositor's seat focus and PAM transaction state, causing an unrecoverable input grab deadlock.</li>
+<li><strong>Rule</strong>: Never run automated headless tests on active lockscreen binaries.</li>
+</ul>
+<h3 id="frame-0-coordinate-clamping-glitches">Frame-0 Coordinate Clamping Glitches</h3>
+<ul>
+<li><strong>Symptom</strong>: QuickShell or desktop popup widgets snap or shrink noticeably on the very first frame they are opened.</li>
+<li><strong>Cause</strong>: In Wayland layer-shell components, preloading widgets offscreen (<code>visible: false</code>) instantiates objects outside the active visual scene graph. Coordinate calculations (such as centering math or <code>ListView.positionViewAtIndex()</code>) evaluate against unmapped zero-width bounds.</li>
+<li><strong>Fix</strong>: Always gate layout positioning and carousel centering strictly on <code>window.visible &amp;&amp; view.width &gt; 0</code>.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/desktop/linux-graphics-stack-drm-and-kms/" class="wikilink">Linux graphics stack, DRM and KMS</a></li>
+<li><a href="/docs/nix/linux/linux-foundations/" class="wikilink">Linux foundations</a></li>
+<li><a href="/docs/nix/linux/ipc-and-event-systems/" class="wikilink">IPC and event systems</a></li>
+<li><a href="/docs/nix/linux/d-bus/" class="wikilink">D-Bus</a></li>
+<li><a href="/docs/nix/linux/power-and-event-design/" class="wikilink">Power and event design</a></li>
+<li><a href="/docs/nix/desktop/pipewire-internals/" class="wikilink">PipeWire internals</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/desktop/x11-wayland-and-hidpi-scaling/">X11, Wayland and HiDPI scaling</a><p>Why X11 looks blurry on a high-resolution laptop screen, how XWayland makes it worse, and how to run Chromium and Electron apps natively on Wayland.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/gaming/hardware/intel-iris-xe-gaming-and-gamescope-traps/">Intel Iris Xe Gaming and Gamescope Traps</a><p>Gamescope makes game windows vanish on Iris Xe under Wayland. Keep it off and fix HiDPI with two registry keys.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/nixos-desktop/hyprland-and-gpu-problems/">Hyprland and GPU Problems</a><p>GPU ring hangs, a black screen that ignored input, and four rounds of scrolling layout fixes.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/nixos-desktop/nixos-desktop-questions-and-answers/">NixOS Desktop Questions and Answers</a><p>Direct answers to the questions I get about this setup and the ones I asked myself while building it.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/d-bus/">D-Bus</a><p>The message bus that connects system daemons, compositors and desktop applications on Linux.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/nixos-desktop/hyprland-and-gpu-problems/">Hyprland and GPU Problems</a><p>GPU ring hangs, a black screen that ignored input, and four rounds of scrolling layout fixes.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/ipc-and-event-systems/">IPC and event systems</a><p>The kernel mechanisms processes use to exchange data and wait for events, from pipes to epoll.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/desktop/linux-graphics-stack-drm-and-kms/">Linux graphics stack, DRM and KMS</a><p>How the kernel's DRM and KMS subsystems separate rendering from scanout and talk to the display.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/nixos-desktop/lockscreen-wallpaper-picker-and-qt-theming/">Lockscreen, Wallpaper Picker and Qt Theming</a><p>A lockscreen that rejected every password, a wallpaper picker that stuttered and KDE dialogs in a light palette.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/desktop/pipewire-internals/">PipeWire internals</a><p>How PipeWire routes audio as a graph, with low latency and zero-copy buffers.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/power-and-event-design/">Power and event design</a><p>CPU and PCIe power states, why racing to sleep saves energy, and why event-driven software beats polling.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/desktop/x11-wayland-and-hidpi-scaling/">X11, Wayland and HiDPI scaling</a><p>Why X11 looks blurry on a high-resolution laptop screen, how XWayland makes it worse, and how to run Chromium and Electron apps natively on Wayland.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#architecture-x11-vs-wayland">Architecture: X11 vs. Wayland</a></li><li class="l3"><a href="#why-x11-was-deprecated">Why X11 Was Deprecated</a></li><li class="l2"><a href="#the-wayland-protocol-wire-format-and-object-model">The Wayland Protocol Wire Format and Object Model</a></li><li class="l3"><a href="#core-primitives">Core Primitives</a></li><li class="l2"><a href="#the-client-compositor-frame-presentation-lifecycle">The Client/Compositor Frame Presentation Lifecycle</a></li><li class="l2"><a href="#desktop-roles-xdg-shell-vs-layer-shell">Desktop Roles: XDG Shell vs. Layer Shell</a></li><li class="l3"><a href="#xdg-shell-application-windows">xdg_shell: Application Windows</a></li><li class="l3"><a href="#wlr-layer-shell-v1-desktop-components">wlr_layer_shell_v1: Desktop Components</a></li><li class="l2"><a href="#xwayland-legacy-application-compatibility">XWayland: Legacy Application Compatibility</a></li><li class="l2"><a href="#display-systems-compared">Display Systems compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#headless-lockscreen-session-deadlocks">Headless Lockscreen Session Deadlocks</a></li><li class="l3"><a href="#frame-0-coordinate-clamping-glitches">Frame-0 Coordinate Clamping Glitches</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Packages and dev environments · garden</title>
+<meta name="description" content="How stdenv builds a package through phases in a sandbox, and how dev shells reuse the same definition.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/packaging/packages-and-dev-environments/">
+<meta property="og:title" content="Packages and dev environments">
+<meta property="og:description" content="How stdenv builds a package through phases in a sandbox, and how dev shells reuse the same definition.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/packaging/packages-and-dev-environments/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/packaging/">Packaging and dev shells</a><i>/</i><span>Packages and dev environments</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>5 min read</span></div><h1>Packages and dev environments</h1><p class="lede">How stdenv builds a package through phases in a sandbox, and how dev shells reuse the same definition.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/nix/">nix</a><a href="/tags/packaging/">packaging</a><a href="/tags/stdenv/">stdenv</a><a href="/tags/mkshell/">mkshell</a><a href="/tags/overrides/">overrides</a><a href="/tags/overlays/">overlays</a><a href="/tags/fhs/">fhs</a></span></div></header>
+<div class="prose"><p>Packaging software in Nixpkgs differs fundamentally from writing imperative build scripts. A package is a declarative derivation realized through standardized lifecycle phases inside a hermetic sandbox. This note documents the internal architecture of <code>stdenv.mkDerivation</code>, package transformation mechanisms, development shells, and synthetic FHS compatibility layers.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many beginners attempt to package software by writing an imperative bash script that downloads a tarball, runs <code>make install</code>, and tries to write files directly to <code>/usr/local/bin</code> or <code>/etc</code>.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>The Sandboxed Network Fetch Failure</strong>: Attempting to run <code>git clone</code>, <code>curl</code>, or language package managers (<code>npm install</code>, <code>cargo build</code>, <code>pip install</code>) inside the <code>buildPhase</code>. The Nix build sandbox disables network access. All remote source dependencies must be declared in advance using fixed-output fetchers (<code>fetchFromGitHub</code>, <code>fetchurl</code>) with explicit cryptographic hashes.</li>
+<li><strong>Hardcoded Path Failures</strong>: Upstream software referencing hardcoded paths like <code>/bin/bash</code> or <code>/usr/bin/python</code>. In the Nix store, these paths do not exist. Derivations must substitute these references with explicit store paths using <code>substituteInPlace</code> or <code>patchPhase</code>.</li>
+<li><strong>Closure Bloat via Undivided Outputs</strong>: Packaging a library without separating runtime binaries from development headers. Consumers requiring only a shared <code>.so</code> library are forced to pull compilers, man pages, and documentation into their runtime closure.</li>
+</ol>
+<h2 id="the-stdenv-mkderivation-lifecycle-phases">The <code>stdenv.mkDerivation</code> Lifecycle Phases</h2>
+<p><code>stdenv.mkDerivation</code> coordinates a sequence of standardized bash hooks and execution phases:</p>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| Phase 1: unpackPhase                                                    |
+| Unpacks source tarball / git snapshot into temporary build directory   |
++-------------------------------------------------------------------------+
+                                    |
+                                    v
++-------------------------------------------------------------------------+
+| Phase 2: patchPhase                                                     |
+| Applies patch files (.patch) &amp; runs substituteInPlace for Nix paths     |
++-------------------------------------------------------------------------+
+                                    |
+                                    v
++-------------------------------------------------------------------------+
+| Phase 3: configurePhase                                                 |
+| Runs ./configure --prefix=$out, or executes cmake / meson configuration |
++-------------------------------------------------------------------------+
+                                    |
+                                    v
++-------------------------------------------------------------------------+
+| Phase 4: buildPhase                                                     |
+| Compiles source code in parallel via make, ninja, cargo, or gcc         |
++-------------------------------------------------------------------------+
+                                    |
+                                    v
++-------------------------------------------------------------------------+
+| Phase 5: checkPhase (Optional: doCheck = true)                          |
+| Executes unit tests and test suites inside the sandbox                  |
++-------------------------------------------------------------------------+
+                                    |
+                                    v
++-------------------------------------------------------------------------+
+| Phase 6: installPhase                                                   |
+| Copies compiled artifacts into designated output directories ($out/bin) |
++-------------------------------------------------------------------------+
+                                    |
+                                    v
++-------------------------------------------------------------------------+
+| Phase 7: fixupPhase                                                     |
+| - Strips debugging symbols (strip)                                      |
+| - Runs patchelf to set DT_RUNPATH &amp; PT_INTERP                           |
+| - Shrinks unused RPATHs                                                 |
+| - Scans runtime NAR dependency closures                                 |
++-------------------------------------------------------------------------+
+</code></pre>
+<h2 id="dependency-roles-nativebuildinputs-vs-buildinputs">Dependency Roles: <code>nativeBuildInputs</code> vs. <code>buildInputs</code></h2>
+<p>Nixpkgs enforces cross-compilation discipline by categorizing dependencies according to platform roles:</p>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| nativeBuildInputs (Build Platform Architecture: e.g. x86_64)            |
+| - Binaries that MUST EXECUTE on the build machine during compilation    |
+| - Examples: cmake, ninja, pkg-config, gcc, bison, yacc                  |
++-------------------------------------------------------------------------+
+
++-------------------------------------------------------------------------+
+| buildInputs (Host/Target Platform Architecture: e.g. aarch64)           |
+| - Libraries and headers that are LINKED into the final produced binary  |
+| - Examples: openssl, zlib, libuv, wayland                               |
++-------------------------------------------------------------------------+
+
++-------------------------------------------------------------------------+
+| propagatedBuildInputs                                                   |
+| - Dependencies that are automatically inherited by any other package    |
+|   that lists this package as a dependency (Essential for Python/Qt)     |
++-------------------------------------------------------------------------+
+</code></pre>
+<h2 id="multi-output-derivations">Multi-Output Derivations</h2>
+<p>To minimize runtime closure size, a derivation can split its build artifacts across multiple distinct store paths:</p>
+<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">pkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">stdenv</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">mkDerivation</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  pname</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "libexample"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  version</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "1.0.0"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  # Declare multiple outputs</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  outputs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"out"</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "lib"</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "dev"</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "man"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ];</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  # During installPhase:</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  # - $out contains user-facing CLI tools</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  # - $lib contains shared libraries (.so)</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  # - $dev contains C headers (.h) and pkg-config (.pc) files</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  # - $man contains documentation</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span>
+<span class="line"></span></code></pre><ul>
+<li>A client program requiring <code>libexample</code> at runtime only pulls <code>$lib</code> into its closure, saving disk space and memory by omitting compiler headers and documentation.</li>
+</ul>
+<h2 id="modifying-packages-overrides-vs-overlays">Modifying Packages: Overrides vs. Overlays</h2>
+<p>Nixpkgs provides pure functional mechanisms to alter packages without modifying upstream source code:</p>
+<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 1. Package Function Override (.override)</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Overrides the arguments passed to the package function</span></span>
+<span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">customMpv</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic"> =</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70"> pkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">mpv</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">override</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  scripts</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">pkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">mpvScripts</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">mpris</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ];</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  waylandSupport</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic">;</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 2. Derivation Attribute Override (.overrideAttrs)</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Modifies stdenv.mkDerivation attributes directly (patches, flags, phases)</span></span>
+<span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">patchedPackage</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic"> =</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70"> pkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">hello</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">overrideAttrs</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (oldAttrs: {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  patches</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">oldAttrs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">patches</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> or</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> []) </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">++</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">./fix-glitch.patch</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ];</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  configureFlags</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">oldAttrs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">configureFlags</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> or</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> []) </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">++</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"--enable-fast"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ];</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">})</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic">;</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 3. Global Overlay (final: prev:)</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Injects modifications into the global package set across the entire system</span></span>
+<span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">myOverlay</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> final: prev: {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  neovim</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70"> prev</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">neovim</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">overrideAttrs</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (old: {</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    # Custom patches applied globally</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  });</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic">;</span></span>
+<span class="line"></span></code></pre><h2 id="synthetic-fhs-environments-buildfhsenv">Synthetic FHS Environments: <code>buildFHSEnv</code></h2>
+<p>When proprietary software (e.g. Steam, VS Code language servers, closed-source CAD tools) expects a traditional Filesystem Hierarchy Standard with <code>/bin/bash</code> and <code>/usr/lib/</code>:</p>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| Linux User &amp; Mount Namespaces (bwrap / bubblewrap)                      |
+|                                                                         |
+| Synthetic Root Hierarchy Synthesized at Runtime:                        |
+|   /bin      ---&gt; Points to symlink farm of coreutils &amp; bash             |
+|   /lib64    ---&gt; Points to glibc ld-linux-x86-64.so.2                   |
+|   /usr/lib  ---&gt; Points to symlink farm of OpenGL, X11, SSL libraries  |
+|                                                                         |
+| Pass-Through Host Mounts:                                               |
+|   /nix/store ---&gt; Read-only mount of host store                         |
+|   /home      ---&gt; Read-write user files                                 |
++-------------------------------------------------------------------------+
+</code></pre>
+<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">pkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">buildFHSEnv</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  name</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "fhs-app"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  targetPkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> pkgs: [</span></span>
+<span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">    pkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">glibc</span></span>
+<span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">    pkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">libGL</span></span>
+<span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">    pkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">xorg</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">libX11</span></span>
+<span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">    pkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">zlib</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  ];</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  runScript</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "fhs-app-binary"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span>
+<span class="line"></span></code></pre><ul>
+<li><strong>How it Works</strong>: Executes via an unprivileged Linux user and mount namespace. Inside the container, standard <code>/lib64</code> and <code>/usr/lib</code> paths exist; outside, the host NixOS filesystem remains pure and untouched.</li>
+</ul>
+<h2 id="adaptation-strategies-compared">Adaptation Strategies compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Strategy</th>
+<th style="text-align:left">Runtime Mechanism</th>
+<th style="text-align:left">Performance</th>
+<th style="text-align:left">Overhead</th>
+<th style="text-align:left">Best Use Case</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Native Derivation</strong></td>
+<td style="text-align:left">Pure Nix store build</td>
+<td style="text-align:left">Optimal</td>
+<td style="text-align:left">Zero</td>
+<td style="text-align:left">Open-source software with buildable source</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>autoPatchelfHook</code></strong></td>
+<td style="text-align:left">Rewrites ELF headers</td>
+<td style="text-align:left">Optimal</td>
+<td style="text-align:left">Zero</td>
+<td style="text-align:left">Proprietary pre-compiled binaries</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>wrapProgram</code></strong></td>
+<td style="text-align:left">Shell launcher script</td>
+<td style="text-align:left">Near-zero</td>
+<td style="text-align:left">Negligible</td>
+<td style="text-align:left">Setting environment variables (<code>PATH</code>, <code>LD_LIBRARY_PATH</code>)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>buildFHSEnv</code></strong></td>
+<td style="text-align:left">Namespace sandboxing</td>
+<td style="text-align:left">Near-zero</td>
+<td style="text-align:left">~2ms startup</td>
+<td style="text-align:left">Proprietary binaries with internal dynamic loaders</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-shebang-trap-in-build-scripts">The Shebang Trap in Build Scripts</h3>
+<ul>
+<li><strong>Symptom</strong>: Build scripts fail with <code>bin/builder: /bin/bash: bad interpreter: No such file or directory</code>.</li>
+<li><strong>Cause</strong>: Scripts begin with <code>#!/bin/bash</code>. NixOS lacks <code>/bin/bash</code> during isolated builds.</li>
+<li><strong>Fix</strong>: Use <code>patchShebangs .</code> during <code>patchPhase</code> or <code>preConfigure</code>. This built-in hook automatically rewrites all shebangs to point to the active Nix store bash.</li>
+</ul>
+<h3 id="purity-breaks-from-undeclared-submodules">Purity Breaks from Undeclared Submodules</h3>
+<ul>
+<li><strong>Symptom</strong>: Git builds fail because third-party submodules are missing from the source tree.</li>
+<li><strong>Cause</strong>: <code>fetchFromGitHub</code> downloads tarball archives without submodules by default.</li>
+<li><strong>Fix</strong>: Use <code>fetchgit</code> with <code>fetchSubmodules = true;</code> or declare submodules explicitly with corresponding hashes.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/packaging/elf-binaries-and-patchelf/" class="wikilink">ELF binaries and patchelf</a></li>
+<li><a href="/docs/nix/fundamentals/nix-mental-model/" class="wikilink">Nix Mental Model</a></li>
+<li><a href="/docs/nix/fundamentals/nix-build-graph-caches-and-trust/" class="wikilink">Nix Build Graph, Caches, and Trust</a></li>
+<li><a href="/docs/nix/fundamentals/flakes-and-inputs/" class="wikilink">Flakes and Inputs</a></li>
+<li><a href="/docs/nix/nixos/nixos-modules/" class="wikilink">NixOS modules</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/packaging/packaging-applications/">Packaging applications</a><p>Ways to get a prebuilt Linux application running on NixOS: derivations, FHS environments, AppImages and wrappers.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/build-dynamism-ifd-and-incremental-compilation/">Build Dynamism, IFD, and Incremental Compilation</a><p>Nix plans the whole build before running it, which allows parallelism but rules out file-level incremental builds. Import from derivation and dynamic derivations work around that.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/content-addressing-trust-and-equivalence-classes/">Content-Addressing, Trust, and Equivalence Classes</a><p>Why input-addressed stores are unsafe to share between untrusted users, what content-addressing fixes, and why it has proved hard to ship.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/operations/generations-profiles-and-garbage-collection/">Generations, profiles and garbage collection</a><p>How Nix tracks generations and GC roots, and why garbage collection can never remove something in use.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/course/dev-shells/3-3-deriving-the-dev-shell-from-the-package-definition/">3.3 Deriving the dev shell from the package definition</a><p>If a package build declares compiler gcc and library libfoo, but the developer shell separately lists its own versions, the two environments can drift.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/course/packaging/5-3-what-stdenv-ships-default-tools-buildinputs-and-nativebuildinputs/">5.3 What `stdenv` ships: default tools, `buildInputs`, and `nativeBuildInputs`</a><p>On Unix-like targets, stdenv provides a shell, compiler toolchain, core utilities, make, patch, and setup machinery; exact contents differ by platform and stdenv.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/build-dynamism-ifd-and-incremental-compilation/">Build Dynamism, IFD, and Incremental Compilation</a><p>Nix plans the whole build before running it, which allows parallelism but rules out file-level incremental builds. Import from derivation and dynamic derivations work around that.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/dynamic-linking-and-the-stat-storm/">Dynamic linking and the stat storm</a><p>Why a store-based system makes the dynamic linker slow, and how RUNPATH changes library lookup.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/packaging/elf-binaries-and-patchelf/">ELF binaries and patchelf</a><p>How ELF binaries find their linker and libraries, and how patchelf makes foreign binaries run on NixOS.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/course/">Nix 101 course</a><p>A 68-lesson course from first commands to flakes and overlays.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/nix-build-graph-caches-and-trust/">Nix Build Graph, Caches, and Trust</a><p>How derivations, NAR hashes and signed binary caches fit together, and what you are trusting when you add a cache.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/other-platforms/nix-on-other-linux-distributions/">Nix on other Linux distributions</a><p>Using Nix as a package manager next to apt, dnf or pacman.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/fundamentals/reproducible-builds/">Reproducible builds</a><p>What reproducible means, why containers do not guarantee it, how to find sources of non-determinism and why it matters for supply-chain security.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#the-stdenv-mkderivation-lifecycle-phases">The stdenv.mkDerivation Lifecycle Phases</a></li><li class="l2"><a href="#dependency-roles-nativebuildinputs-vs-buildinputs">Dependency Roles: nativeBuildInputs vs. buildInputs</a></li><li class="l2"><a href="#multi-output-derivations">Multi-Output Derivations</a></li><li class="l2"><a href="#modifying-packages-overrides-vs-overlays">Modifying Packages: Overrides vs. Overlays</a></li><li class="l2"><a href="#synthetic-fhs-environments-buildfhsenv">Synthetic FHS Environments: buildFHSEnv</a></li><li class="l2"><a href="#adaptation-strategies-compared">Adaptation Strategies compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-shebang-trap-in-build-scripts">The Shebang Trap in Build Scripts</a></li><li class="l3"><a href="#purity-breaks-from-undeclared-submodules">Purity Breaks from Undeclared Submodules</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 114 63 100 60 74"/><g class="leaves"><ellipse cx="49.8" cy="123.8" rx="12" ry="5.0" transform="rotate(28 49.8 123.8)"/><ellipse cx="71.9" cy="107.1" rx="14" ry="5.9" transform="rotate(-28 71.9 107.1)"/><ellipse cx="46.4" cy="90.4" rx="16" ry="6.7" transform="rotate(28 46.4 90.4)"/><ellipse cx="70.2" cy="77.8" rx="12" ry="5.0" transform="rotate(-28 70.2 77.8)"/></g><ellipse class="bud" cx="60" cy="66" rx="6" ry="10"/></g></svg><p><b>Budding</b>Taking shape.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

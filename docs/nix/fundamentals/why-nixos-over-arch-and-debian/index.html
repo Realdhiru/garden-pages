@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why NixOS Over Arch and Debian · garden</title>
+<meta name="description" content="Why I run NixOS on my own machine, and what it costs. Not a general distro comparison.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/fundamentals/why-nixos-over-arch-and-debian/">
+<meta property="og:title" content="Why NixOS Over Arch and Debian">
+<meta property="og:description" content="Why I run NixOS on my own machine, and what it costs. Not a general distro comparison.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/fundamentals/why-nixos-over-arch-and-debian/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/fundamentals/">Nix fundamentals</a><i>/</i><span>Why NixOS Over Arch and Debian</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>3 min read</span></div><h1>Why NixOS Over Arch and Debian</h1><p class="lede">Why I run NixOS on my own machine, and what it costs. Not a general distro comparison.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/nixos/">nixos</a><a href="/tags/arch/">arch</a><a href="/tags/debian/">debian</a><a href="/tags/comparison/">comparison</a></span></div></header>
+<div class="prose"><p>Most people who build a custom Linux desktop pick Arch, some pick Fedora or Debian. I picked NixOS. This page records why, and what I paid for it. It is not a guide to choosing a distribution.</p>
+<h2 id="the-problem-with-imperative-package-managers">The problem with imperative package managers</h2>
+<p>Arch, Debian, Ubuntu and Fedora all accumulate state. You run <code>sudo pacman -S</code> or <code>sudo apt install</code>, and files are extracted into <code>/usr/bin</code>, <code>/usr/lib</code> and <code>/etc</code>. Over months you edit config files in place, upgrade libraries, pull in unversioned dependencies with <code>pip</code> or <code>npm</code>, and the system drifts in ways you cannot undo.</p>
+<ol>
+<li><strong>Drift.</strong> No two machines running <code>pacman -Syu</code> on different days end up with the same library ABIs or configuration.</li>
+<li><strong>Upgrades you cannot reverse.</strong> When an update deprecates an ABI or breaks the window manager or audio stack, going back usually means a manual chroot.</li>
+<li><strong>Hardware loss.</strong> If the machine dies, recreating the desktop takes days of chasing forgotten dependencies and missing font settings.</li>
+</ol>
+<h2 id="what-nixos-does-instead">What NixOS does instead</h2>
+<p>NixOS describes the system as a function of its configuration and a lockfile.</p>
+<pre class="code"><code>system = f(configuration, lockfile)
+</code></pre>
+<ul>
+<li><strong>Packages live in the store.</strong> Package outputs and their dependencies sit at versioned paths in <code>/nix/store/</code>, and profiles expose selected programs. Not every config file is its own store object.</li>
+<li><strong>Rebuilds make generations.</strong> A rebuild creates a new system generation. A previous generation stays bootable while you keep it, but service side effects and mutable user data are not rolled back.</li>
+<li><strong>Rollback is real but bounded.</strong> You can pick a retained generation from the boot menu or activate it from a running system. It restores the declared system closure and nothing else.</li>
+<li><strong>The configuration is the machine.</strong> The repository describes the intended software and desktop. Rebuilding it on compatible hardware with the same inputs rebuilds that environment. Hardware, architecture, external state and user data still differ.</li>
+</ul>
+<h2 id="comparison">Comparison</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left"></th>
+<th style="text-align:left">Arch Linux</th>
+<th style="text-align:left">Debian Stable</th>
+<th style="text-align:left">This NixOS setup</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">State</td>
+<td style="text-align:left">Imperative, mutable</td>
+<td style="text-align:left">Imperative, mutable</td>
+<td style="text-align:left">Declarative, immutable</td>
+</tr>
+<tr>
+<td style="text-align:left">Upgrades</td>
+<td style="text-align:left">Rolling, uncoordinated</td>
+<td style="text-align:left">Infrequent, old software</td>
+<td style="text-align:left">Pinned nixpkgs, activated per generation</td>
+</tr>
+<tr>
+<td style="text-align:left">Rollback</td>
+<td style="text-align:left">Btrfs snapshots or manual cache reverts</td>
+<td style="text-align:left">Manual downgrades</td>
+<td style="text-align:left">Generation rollback from the bootloader or CLI</td>
+</tr>
+<tr>
+<td style="text-align:left">Several versions</td>
+<td style="text-align:left">Hard, libraries collide</td>
+<td style="text-align:left">Hard</td>
+<td style="text-align:left">Easy, versions coexist</td>
+</tr>
+<tr>
+<td style="text-align:left">Configuration</td>
+<td style="text-align:left">Spread over <code>/etc</code>, <code>~/.config</code> and <code>/usr/share</code></td>
+<td style="text-align:left">Spread out</td>
+<td style="text-align:left">One version-controlled git tree</td>
+</tr>
+<tr>
+<td style="text-align:left">Learning curve</td>
+<td style="text-align:left">Moderate</td>
+<td style="text-align:left">Low</td>
+<td style="text-align:left">High: functional programming and the Nix language</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="what-it-costs">What it costs</h2>
+<h3 id="packaging-friction">Packaging friction</h3>
+<p>On a normal distro you download a binary, or <code>make install</code>, and it runs. On NixOS a standard ELF binary asks for its dynamic linker at <code>/lib64/ld-linux-x86-64.so.2</code>, which does not exist. You have to package it as a derivation, run it in <code>buildFHSUserEnv</code>, patch it with <code>autoPatchelfHook</code>, or launch it with <code>appimage-run</code>.</p>
+<p>There is also a learning cost. Nix replaces familiar steps with a language, a module system, evaluation and derivations. It rewards explicit configuration, but quick one-off changes are less obvious.</p>
+<h3 id="what-it-gives-back">What it gives back</h3>
+<p>On Arch or Debian I hesitate to refactor the audio stack or the display manager, because I might break the machine I work on. NixOS generations make changes easier to test and recover from. They do not make every change safe: mutable user data and configuration outside the store are not covered by rollback.</p>
+<p>I replaced <code>services.easyeffects</code> with native PipeWire filter chains this way, with the previous generation available if it went wrong.</p>
+<h3 id="what-reproducible-means-here">What reproducible means here</h3>
+<p>A lockfile pins the declared inputs. That makes the declared software environment reproducible under the same platform assumptions. It does not make different hardware or mutable state identical.</p>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/other-platforms/nix-on-other-linux-distributions/">Nix on other Linux distributions</a><p>Using Nix as a package manager next to apt, dnf or pacman.</p></div></li><li><span class="stage stage-seedling" title="Seedling"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M12 15c0-2-1.5-4-5-4 0 2.5 1.5 4 5 4z"/></svg></span><div><a href="/docs/gaming/runbooks/gameclean-and-prefix-hygiene/">Gameclean and Prefix Hygiene</a><p>A Windows game leaves files in five places on Linux. Deleting its folder only removes the first.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/nixos/host-services-hardware-and-state/">Host services, hardware and state</a><p>Where a declarative NixOS configuration meets drivers and mutable machine state.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/networking-glossary-and-reference/">Networking glossary and reference</a><p>Terms, standard ports, reserved address ranges, command cheat sheets and troubleshooting trees in one place.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/nixos-desktop/nixos-desktop-questions-and-answers/">NixOS Desktop Questions and Answers</a><p>Direct answers to the questions I get about this setup and the ones I asked myself while building it.</p></div></li><li><span class="stage stage-seedling" title="Seedling"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M12 15c0-2-1.5-4-5-4 0 2.5 1.5 4 5 4z"/></svg></span><div><a href="/projects/nixos-desktop/why-i-built-my-own-distro/">Why I Built My Own Distro</a><p>The problems with a normal Linux rice, and the four rules this system is built around.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#the-problem-with-imperative-package-managers">The problem with imperative package managers</a></li><li class="l2"><a href="#what-nixos-does-instead">What NixOS does instead</a></li><li class="l2"><a href="#comparison">Comparison</a></li><li class="l2"><a href="#what-it-costs">What it costs</a></li><li class="l3"><a href="#packaging-friction">Packaging friction</a></li><li class="l3"><a href="#what-it-gives-back">What it gives back</a></li><li class="l3"><a href="#what-reproducible-means-here">What reproducible means here</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 114 63 100 60 74"/><g class="leaves"><ellipse cx="49.8" cy="123.8" rx="12" ry="5.0" transform="rotate(28 49.8 123.8)"/><ellipse cx="71.9" cy="107.1" rx="14" ry="5.9" transform="rotate(-28 71.9 107.1)"/><ellipse cx="46.4" cy="90.4" rx="16" ry="6.7" transform="rotate(28 46.4 90.4)"/><ellipse cx="70.2" cy="77.8" rx="12" ry="5.0" transform="rotate(-28 70.2 77.8)"/></g><ellipse class="bud" cx="60" cy="66" rx="6" ry="10"/></g></svg><p><b>Budding</b>Taking shape.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

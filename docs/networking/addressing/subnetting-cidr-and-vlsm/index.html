@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Subnetting, CIDR and VLSM · garden</title>
+<meta name="description" content="How to split an address block into subnets, with the binary arithmetic and worked calculations.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/addressing/subnetting-cidr-and-vlsm/">
+<meta property="og:title" content="Subnetting, CIDR and VLSM">
+<meta property="og:description" content="How to split an address block into subnets, with the binary arithmetic and worked calculations.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/addressing/subnetting-cidr-and-vlsm/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><a href="/docs/networking/addressing/">IP addressing and subnetting</a><i>/</i><span>Subnetting, CIDR and VLSM</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>7 min read</span></div><h1>Subnetting, CIDR and VLSM</h1><p class="lede">How to split an address block into subnets, with the binary arithmetic and worked calculations.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/networking/">networking</a><a href="/tags/subnetting/">subnetting</a><a href="/tags/cidr/">cidr</a><a href="/tags/vlsm/">vlsm</a><a href="/tags/binary-math/">binary-math</a><a href="/tags/ipv4/">ipv4</a><a href="/tags/routing/">routing</a></span></div></header>
+<div class="prose"><p>Subnetting is the mathematical process of partitioning a single contiguous network address block into multiple smaller, logically distinct subnetworks. By manipulating the boundary between network bits and host bits in binary arithmetic, network engineers optimize address allocation, bound Layer 2 broadcast domains, and establish strict firewall security perimeters.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many beginners assume subnetting requires memorizing hundreds of random numbers or relying blindly on online web calculators without understanding the underlying binary Boolean logic.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>The Overlapping Subnet Routing Collision</strong>: An engineer creates a Site-to-Site VPN between an office network using <code>192.168.1.0/24</code> and a cloud VPC using <code>192.168.0.0/23</code>. Because <code>192.168.0.0/23</code> encompasses both <code>192.168.0.0/24</code> and <code>192.168.1.0/24</code>, the cloud subnet collides with the local office subnet, causing unpredictable routing loops and unreachable servers.</li>
+<li><strong>Assigning the Broadcast or Network Address</strong>: A network technician configures a static IP on a critical database server as <code>192.168.10.127</code> on a <code>/25</code> subnet. The server fails to bind network sockets properly or floods other hosts with traffic because <code>.127</code> is the <strong>directed broadcast address</strong> for <code>192.168.10.0/25</code>.</li>
+<li><strong>Subnet Fragmentation in VLSM</strong>: Allocating small subnets (e.g. <code>/29</code> or <code>/30</code>) at the beginning of an address block before allocating larger subnets (e.g. <code>/25</code>), fragmenting the remaining contiguous address space and preventing future block summarization.</li>
+</ol>
+<h2 id="the-binary-mathematics-of-subnetting">The Binary Mathematics of Subnetting</h2>
+<p>Every IPv4 address and subnet mask is fundamentally a <strong>32-bit unsigned binary integer</strong>. A subnet mask is composed of a contiguous sequence of binary <code>1</code>s followed by a contiguous sequence of binary <code>0</code>s.</p>
+<div class="math"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Prefix Length </mtext><mi mathvariant="normal">/</mi><mi>N</mi><mtext>  </mtext><mo>⟺</mo><mtext>  </mtext><munder><munder><mrow><mn>1111</mn><mo>…</mo><mn>1111</mn></mrow><mo stretchy="true">⏟</mo></munder><mrow><mi>N</mi><mtext> network bits</mtext></mrow></munder><munder><munder><mrow><mn>0000</mn><mo>…</mo><mn>0000</mn></mrow><mo stretchy="true">⏟</mo></munder><mrow><mi>H</mi><mo>=</mo><mo stretchy="false">(</mo><mn>32</mn><mo>−</mo><mi>N</mi><mo stretchy="false">)</mo><mtext> host bits</mtext></mrow></munder></mrow><annotation encoding="application/x-tex">\text{Prefix Length } /N \iff \underbrace{1111\dots1111}_{N \text{ network bits}} \underbrace{0000\dots0000}_{H = (32 - N) \text{ host bits}}</annotation></semantics></math></span></div>
+<pre class="code"><code>Bit Position:
+  31 30 29 28 ... 8 7 6 5 4 3 2 1 0
+ ┌───────────────────────┬─────────┐
+ │ Network Prefix Bits   │Host Bits│
+ │ (Identifies Subnet)   │(Hosts)  │
+ └───────────────────────┴─────────┘
+  &lt;─────── N bits ──────&gt;&lt;─ H bits ─&gt;
+</code></pre>
+<h3 id="the-fundamental-formulas">The Fundamental Formulas:</h3>
+<p>Let <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span> be the CIDR prefix length (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo>≤</mo><mi>N</mi><mo>≤</mo><mn>32</mn></mrow><annotation encoding="application/x-tex">0 \le N \le 32</annotation></semantics></math></span>). The number of host bits is <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo>=</mo><mn>32</mn><mo>−</mo><mi>N</mi></mrow><annotation encoding="application/x-tex">H = 32 - N</annotation></semantics></math></span>.</p>
+<ol>
+<li><strong>Total IP Addresses in Block (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi></mrow><annotation encoding="application/x-tex">S</annotation></semantics></math></span>)</strong>:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>=</mo><msup><mn>2</mn><mi>H</mi></msup><mo>=</mo><msup><mn>2</mn><mrow><mn>32</mn><mo>−</mo><mi>N</mi></mrow></msup></mrow><annotation encoding="application/x-tex">S = 2^H = 2^{32 - N}</annotation></semantics></math></span>$</li>
+<li><strong>Usable Host Addresses (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>U</mi></mrow><annotation encoding="application/x-tex">U</annotation></semantics></math></span>)</strong>:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>U</mi><mo>=</mo><msup><mn>2</mn><mi>H</mi></msup><mo>−</mo><mn>2</mn><mo>=</mo><msup><mn>2</mn><mrow><mn>32</mn><mo>−</mo><mi>N</mi></mrow></msup><mo>−</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">U = 2^H - 2 = 2^{32 - N} - 2</annotation></semantics></math></span>$
+<em>(Subtracting 2 because the all-zeros host address is reserved for the Network Identifier, and the all-ones host address is reserved for the Subnet Broadcast Identifier).</em></li>
+</ol>
+<h3 id="the-bitwise-boolean-operations">The Bitwise Boolean Operations:</h3>
+<ol>
+<li><strong>Deriving Network Address</strong>: Bitwise <code>AND</code> between the host IP and the Subnet Mask:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Network Address</mtext><mo>=</mo><mtext>Host IP</mtext><mo>∧</mo><mtext>Subnet Mask</mtext></mrow><annotation encoding="application/x-tex">\text{Network Address} = \text{Host IP} \land \text{Subnet Mask}</annotation></semantics></math></span>$</li>
+<li><strong>Deriving Broadcast Address</strong>: Bitwise <code>OR</code> between the host IP and the bitwise <code>NOT</code> of the Subnet Mask (Wildcard Mask):
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Broadcast Address</mtext><mo>=</mo><mtext>Host IP</mtext><mo>∨</mo><mo stretchy="false">(</mo><mi mathvariant="normal">¬</mi><mtext>Subnet Mask</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{Broadcast Address} = \text{Host IP} \lor (\neg \text{Subnet Mask})</annotation></semantics></math></span>$</li>
+</ol>
+<h2 id="cidr-prefix-reference-table-24-to-32">CIDR Prefix Reference Table (/24 to /32)</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">CIDR Prefix</th>
+<th style="text-align:left">Subnet Mask (Dotted Decimal)</th>
+<th style="text-align:center">Host Bits (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi></mrow><annotation encoding="application/x-tex">H</annotation></semantics></math></span>)</th>
+<th style="text-align:center">Block Size (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mi>H</mi></msup></mrow><annotation encoding="application/x-tex">2^H</annotation></semantics></math></span>)</th>
+<th style="text-align:center">Usable Hosts (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mi>H</mi></msup><mo>−</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">2^H - 2</annotation></semantics></math></span>)</th>
+<th style="text-align:left">Primary Engineering Use Case</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>/24</strong></td>
+<td style="text-align:left"><code>255.255.255.0</code></td>
+<td style="text-align:center">8</td>
+<td style="text-align:center">256</td>
+<td style="text-align:center"><strong>254</strong></td>
+<td style="text-align:left">Standard SOHO / Small Department LAN</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>/25</strong></td>
+<td style="text-align:left"><code>255.255.255.128</code></td>
+<td style="text-align:center">7</td>
+<td style="text-align:center">128</td>
+<td style="text-align:center"><strong>126</strong></td>
+<td style="text-align:left">Large Floor / Department Subnet</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>/26</strong></td>
+<td style="text-align:left"><code>255.255.255.192</code></td>
+<td style="text-align:center">6</td>
+<td style="text-align:center">64</td>
+<td style="text-align:center"><strong>62</strong></td>
+<td style="text-align:left">Mid-Sized Workgroup / Server Tier</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>/27</strong></td>
+<td style="text-align:left"><code>255.255.255.224</code></td>
+<td style="text-align:center">5</td>
+<td style="text-align:center">32</td>
+<td style="text-align:center"><strong>30</strong></td>
+<td style="text-align:left">Database Cluster / Management VLAN</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>/28</strong></td>
+<td style="text-align:left"><code>255.255.255.240</code></td>
+<td style="text-align:center">4</td>
+<td style="text-align:center">16</td>
+<td style="text-align:center"><strong>14</strong></td>
+<td style="text-align:left">Edge DMZ / Public Web Server Block</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>/29</strong></td>
+<td style="text-align:left"><code>255.255.255.248</code></td>
+<td style="text-align:center">3</td>
+<td style="text-align:center">8</td>
+<td style="text-align:center"><strong>6</strong></td>
+<td style="text-align:left">Small Public IP Handoff from ISP</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>/30</strong></td>
+<td style="text-align:left"><code>255.255.255.252</code></td>
+<td style="text-align:center">2</td>
+<td style="text-align:center">4</td>
+<td style="text-align:center"><strong>2</strong></td>
+<td style="text-align:left">Legacy Point-to-Point Router Link</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>/31</strong></td>
+<td style="text-align:left"><code>255.255.255.254</code></td>
+<td style="text-align:center">1</td>
+<td style="text-align:center">2</td>
+<td style="text-align:center"><strong>2 (RFC 3021)</strong></td>
+<td style="text-align:left">Modern Point-to-Point Router Link</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>/32</strong></td>
+<td style="text-align:left"><code>255.255.255.255</code></td>
+<td style="text-align:center">0</td>
+<td style="text-align:center">1</td>
+<td style="text-align:center"><strong>1 (Host Route)</strong></td>
+<td style="text-align:left">Single Loopback / VPN Endpoint</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="the-magic-number-subnetting-algorithm">The &quot;Magic Number&quot; Subnetting Algorithm</h2>
+<p>The fastest method to calculate subnets without binary conversion is the <strong>Magic Number Method</strong>.</p>
+<h3 id="algorithm-steps">Algorithm Steps:</h3>
+<ol>
+<li>Identify the <strong>Interesting Octet</strong> (the octet where the subnet mask is neither <code>255</code> nor <code>0</code>).</li>
+<li>Calculate the <strong>Magic Number (Block Size)</strong>:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Magic Number</mtext><mo>=</mo><mn>256</mn><mo>−</mo><mtext>Interesting Octet Mask Value</mtext></mrow><annotation encoding="application/x-tex">\text{Magic Number} = 256 - \text{Interesting Octet Mask Value}</annotation></semantics></math></span>$</li>
+<li>Subnet boundaries in the interesting octet are strict integer multiples of the Magic Number:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo separator="true">,</mo><mi>M</mi><mo separator="true">,</mo><mn>2</mn><mi>M</mi><mo separator="true">,</mo><mn>3</mn><mi>M</mi><mo separator="true">,</mo><mn>4</mn><mi>M</mi><mo separator="true">,</mo><mo>…</mo></mrow><annotation encoding="application/x-tex">0, M, 2M, 3M, 4M, \dots</annotation></semantics></math></span>$</li>
+<li>Find the multiple less than or equal to the IP's value in that octet; that multiple is the <strong>Network Address</strong>.</li>
+</ol>
+<h2 id="worked-calculation-examples">Worked Calculation Examples</h2>
+<h3 id="example-1-full-subnet-deconstruction">Example 1: Full Subnet Deconstruction</h3>
+<p><strong>Problem</strong>: Given host IP <strong><code>192.168.10.75/26</code></strong>, determine:</p>
+<ol>
+<li>Subnet Mask</li>
+<li>Network Address</li>
+<li>Usable Host Range</li>
+<li>Broadcast Address</li>
+</ol>
+<h4 id="calculation">Calculation:</h4>
+<ol>
+<li><strong>Subnet Mask</strong>: Prefix <code>/26</code> means 26 ones:
+<code>11111111.11111111.11111111.11000000</code> <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>  </mtext><mo>⟹</mo><mtext>  </mtext><mn mathvariant="bold">255.255.255.192</mn></mrow><annotation encoding="application/x-tex">\implies \mathbf{255.255.255.192}</annotation></semantics></math></span>.</li>
+<li><strong>Magic Number</strong>: Interesting octet is the 4th octet (<code>192</code>):
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Magic Number</mtext><mo>=</mo><mn>256</mn><mo>−</mo><mn>192</mn><mo>=</mo><mn mathvariant="bold">64</mn></mrow><annotation encoding="application/x-tex">\text{Magic Number} = 256 - 192 = \mathbf{64}</annotation></semantics></math></span>$</li>
+<li><strong>Subnet Boundaries in 4th Octet</strong>:
+<ul>
+<li>Subnet 0: <code>0</code> (<code>192.168.10.0</code>)</li>
+<li>Subnet 1: <code>64</code> (<code>192.168.10.64</code>)</li>
+<li>Subnet 2: <code>128</code> (<code>192.168.10.128</code>)</li>
+<li>Subnet 3: <code>192</code> (<code>192.168.10.192</code>)</li>
+</ul>
+</li>
+<li><strong>Locate Target IP (<code>75</code>)</strong>: <code>75</code> falls between <code>64</code> and <code>127</code>.
+<ul>
+<li><strong>Network Address</strong>: <code>192.168.10.64</code></li>
+<li><strong>First Usable Host</strong>: <code>192.168.10.65</code> (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Network</mtext><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\text{Network} + 1</annotation></semantics></math></span>)</li>
+<li><strong>Broadcast Address</strong>: <code>192.168.10.127</code> (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Next Subnet</mtext><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\text{Next Subnet} - 1</annotation></semantics></math></span>)</li>
+<li><strong>Last Usable Host</strong>: <code>192.168.10.126</code> (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Broadcast</mtext><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\text{Broadcast} - 1</annotation></semantics></math></span>)</li>
+<li><strong>Total Usable Hosts</strong>: <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>6</mn></msup><mo>−</mo><mn>2</mn><mo>=</mo><mn mathvariant="bold">62</mn></mrow><annotation encoding="application/x-tex">2^6 - 2 = \mathbf{62}</annotation></semantics></math></span> hosts.</li>
+</ul>
+</li>
+</ol>
+<h3 id="example-2-variable-length-subnet-masking-vlsm-network-design">Example 2: Variable Length Subnet Masking (VLSM) Network Design</h3>
+<p><strong>Problem</strong>: You are allocated <strong><code>10.0.0.0/24</code></strong> (256 total addresses) and must design an optimal, non-overlapping subnet plan for four organizational segments:</p>
+<ul>
+<li><strong>Engineering Subnet</strong>: 100 hosts required</li>
+<li><strong>Sales Subnet</strong>: 50 hosts required</li>
+<li><strong>Management Subnet</strong>: 20 hosts required</li>
+<li><strong>Inter-Router WAN Link</strong>: 2 hosts required</li>
+</ul>
+<h4 id="golden-rule-of-vlsm">Golden Rule of VLSM:</h4>
+<p><strong>Always allocate subnets in descending order of size (largest host requirement first).</strong> This prevents fragmentation of unallocated binary blocks.</p>
+<pre class="code"><code>Address Space Allocation of 10.0.0.0/24 (Total: 256 addresses)
+┌─────────────────────────────────┬────────────────┬────────┬────┬───────┐
+│       Engineering (/25)         │   Sales (/26)  │Mgmt(/27│PtP │Spare  │
+│          128 addresses          │  64 addresses  │  32 ad │/30 │30 ad  │
+├─────────────────────────────────┼────────────────┼────────┼────┼───────┤
+│.0                             .127│.128        .191│.192 .223│.224│.228   │
+└─────────────────────────────────┴────────────────┴────────┴────┴───────┘
+</code></pre>
+<h4 id="step-by-step-allocation">Step-by-Step Allocation:</h4>
+<ol>
+<li>
+<p><strong>Engineering (100 Hosts)</strong>:</p>
+<ul>
+<li>Need <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mi>H</mi></msup><mo>−</mo><mn>2</mn><mo>≥</mo><mn>100</mn><mtext>  </mtext><mo>⟹</mo><mtext>  </mtext><mi>H</mi><mo>=</mo><mn>7</mn></mrow><annotation encoding="application/x-tex">2^H - 2 \ge 100 \implies H = 7</annotation></semantics></math></span> bits (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>7</mn></msup><mo>−</mo><mn>2</mn><mo>=</mo><mn>126</mn></mrow><annotation encoding="application/x-tex">2^7 - 2 = 126</annotation></semantics></math></span> usable hosts).</li>
+<li>Prefix: <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>32</mn><mo>−</mo><mn>7</mn><mo>=</mo><mrow><mi mathvariant="bold">/</mi><mn mathvariant="bold">25</mn></mrow></mrow><annotation encoding="application/x-tex">32 - 7 = \mathbf{/25}</annotation></semantics></math></span>. Mask: <code>255.255.255.128</code>.</li>
+<li><strong>Allocated Block</strong>: <code>10.0.0.0/25</code></li>
+<li>Usable Range: <code>10.0.0.1</code> to <code>10.0.0.126</code>. Broadcast: <code>10.0.0.127</code>.</li>
+</ul>
+</li>
+<li>
+<p><strong>Sales (50 Hosts)</strong>:</p>
+<ul>
+<li>Need <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mi>H</mi></msup><mo>−</mo><mn>2</mn><mo>≥</mo><mn>50</mn><mtext>  </mtext><mo>⟹</mo><mtext>  </mtext><mi>H</mi><mo>=</mo><mn>6</mn></mrow><annotation encoding="application/x-tex">2^H - 2 \ge 50 \implies H = 6</annotation></semantics></math></span> bits (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>6</mn></msup><mo>−</mo><mn>2</mn><mo>=</mo><mn>62</mn></mrow><annotation encoding="application/x-tex">2^6 - 2 = 62</annotation></semantics></math></span> usable hosts).</li>
+<li>Prefix: <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>32</mn><mo>−</mo><mn>6</mn><mo>=</mo><mrow><mi mathvariant="bold">/</mi><mn mathvariant="bold">26</mn></mrow></mrow><annotation encoding="application/x-tex">32 - 6 = \mathbf{/26}</annotation></semantics></math></span>. Mask: <code>255.255.255.192</code>.</li>
+<li><strong>Allocated Block</strong>: <code>10.0.0.128/26</code> (starts immediately at <code>.128</code>).</li>
+<li>Usable Range: <code>10.0.0.129</code> to <code>10.0.0.190</code>. Broadcast: <code>10.0.0.191</code>.</li>
+</ul>
+</li>
+<li>
+<p><strong>Management (20 Hosts)</strong>:</p>
+<ul>
+<li>Need <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mi>H</mi></msup><mo>−</mo><mn>2</mn><mo>≥</mo><mn>20</mn><mtext>  </mtext><mo>⟹</mo><mtext>  </mtext><mi>H</mi><mo>=</mo><mn>5</mn></mrow><annotation encoding="application/x-tex">2^H - 2 \ge 20 \implies H = 5</annotation></semantics></math></span> bits (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>5</mn></msup><mo>−</mo><mn>2</mn><mo>=</mo><mn>30</mn></mrow><annotation encoding="application/x-tex">2^5 - 2 = 30</annotation></semantics></math></span> usable hosts).</li>
+<li>Prefix: <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>32</mn><mo>−</mo><mn>5</mn><mo>=</mo><mrow><mi mathvariant="bold">/</mi><mn mathvariant="bold">27</mn></mrow></mrow><annotation encoding="application/x-tex">32 - 5 = \mathbf{/27}</annotation></semantics></math></span>. Mask: <code>255.255.255.224</code>.</li>
+<li><strong>Allocated Block</strong>: <code>10.0.0.192/27</code> (starts immediately at <code>.192</code>).</li>
+<li>Usable Range: <code>10.0.0.193</code> to <code>10.0.0.222</code>. Broadcast: <code>10.0.0.223</code>.</li>
+</ul>
+</li>
+<li>
+<p><strong>Inter-Router Link (2 Hosts)</strong>:</p>
+<ul>
+<li>Need <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mi>H</mi></msup><mo>−</mo><mn>2</mn><mo>≥</mo><mn>2</mn><mtext>  </mtext><mo>⟹</mo><mtext>  </mtext><mi>H</mi><mo>=</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">2^H - 2 \ge 2 \implies H = 2</annotation></semantics></math></span> bits (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>2</mn></msup><mo>−</mo><mn>2</mn><mo>=</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">2^2 - 2 = 2</annotation></semantics></math></span> usable hosts).</li>
+<li>Prefix: <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>32</mn><mo>−</mo><mn>2</mn><mo>=</mo><mrow><mi mathvariant="bold">/</mi><mn mathvariant="bold">30</mn></mrow></mrow><annotation encoding="application/x-tex">32 - 2 = \mathbf{/30}</annotation></semantics></math></span>. Mask: <code>255.255.255.252</code>.</li>
+<li><strong>Allocated Block</strong>: <code>10.0.0.224/30</code> (starts immediately at <code>.224</code>).</li>
+<li>Usable Range: <code>10.0.0.225</code> and <code>10.0.0.226</code>. Broadcast: <code>10.0.0.227</code>.</li>
+</ul>
+</li>
+<li>
+<p><strong>Spare Contiguous Unallocated Space</strong>:</p>
+<ul>
+<li><code>10.0.0.228/30</code> (4 addresses)</li>
+<li><code>10.0.0.232/29</code> (8 addresses)</li>
+<li><code>10.0.0.240/28</code> (16 addresses)</li>
+<li>Total clean contiguous spare: 28 addresses ready for future expansion!</li>
+</ul>
+</li>
+</ol>
+<h2 id="rfc-3021-point-to-point-links-using-31-subnets">RFC 3021: Point-to-Point Links Using /31 Subnets</h2>
+<p>In traditional networking, inter-router point-to-point links consumed <code>/30</code> subnets (4 addresses), wasting 50% of the allocated addresses on unused network and broadcast identifiers.</p>
+<p><strong>RFC 3021</strong> enables using <strong><code>/31</code> prefixes</strong> on point-to-point links:</p>
+<ul>
+<li>Prefix <code>/31</code> has <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">H = 1</annotation></semantics></math></span> bit (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>1</mn></msup><mo>=</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">2^1 = 2</annotation></semantics></math></span> total addresses).</li>
+<li><strong>Rule</strong>: On <code>/31</code> links, the host where bit is <code>0</code> is the first host, and the host where bit is <code>1</code> is the second host. Neither network address nor broadcast address is reserved.</li>
+<li><strong>Example</strong>: <code>10.0.0.0/31</code>:
+<ul>
+<li>Router 1 IP: <code>10.0.0.0</code></li>
+<li>Router 2 IP: <code>10.0.0.1</code></li>
+<li><strong>Efficiency</strong>: 100% address utilization with zero wasted IP addresses. Supported by all modern Linux kernels and enterprise routers.</li>
+</ul>
+</li>
+</ul>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="off-by-one-broadcast-collision">Off-by-One Broadcast Collision</h3>
+<ul>
+<li><strong>Symptom</strong>: A server configured with IP <code>172.16.5.64</code> and mask <code>255.255.255.192</code> (/26) works fine, but another server on the same floor with IP <code>172.16.5.63</code> cannot reach the Internet and reports continuous ARP errors.</li>
+<li><strong>Cause</strong>: <code>172.16.5.63</code> is the broadcast address of the preceding subnet (<code>172.16.5.0/26</code>). Host IP assignments must strictly adhere to the range between <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Network</mtext><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\text{Network} + 1</annotation></semantics></math></span> and <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Broadcast</mtext><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\text{Broadcast} - 1</annotation></semantics></math></span>.</li>
+</ul>
+<h3 id="incorrect-route-summarization-cidr-aggregation">Incorrect Route Summarization (CIDR Aggregation)</h3>
+<ul>
+<li><strong>Symptom</strong>: An upstream router advertises a summary route <code>10.10.0.0/22</code> to reach four branch subnets (<code>10.10.0.0/24</code>, <code>10.10.1.0/24</code>, <code>10.10.2.0/24</code>, <code>10.10.3.0/24</code>). However, branch 3 does not exist yet. Traffic destined for <code>10.10.3.50</code> is forwarded by the upstream router, loops between intermediate hops until TTL expires, and saturates the WAN link.</li>
+<li><strong>Fix</strong>: Always install a <strong>Discard / Blackhole Route</strong> on the summarizing router:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ip</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> route</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> add</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> blackhole</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> 10.10.0.0/22</span></span>
+<span class="line"></span></code></pre>More specific active routes (<code>/24</code>) will take precedence via Longest Prefix Match, while non-existent subnets are dropped immediately without looping.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><a href="/docs/networking/addressing/ipv4-and-ipv6-addressing/" class="wikilink">IPv4 and IPv6 addressing</a></li>
+<li><a href="/docs/networking/foundations/ethernet-switching-and-arp/" class="wikilink">Ethernet, switching and ARP</a></li>
+<li><a href="/docs/networking/routing/routing-gateways-and-mtu/" class="wikilink">Routing, gateways and MTU</a></li>
+<li><a href="/docs/networking/foundations/network-hardware-and-vlans/" class="wikilink">Network hardware and VLANs</a></li>
+<li><a href="/docs/networking/administration/linux-networking-with-iproute2-ss-and-nftables/" class="wikilink">Linux networking with iproute2, ss and nftables</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-hierarchy-and-records/">DNS hierarchy and records</a><p>How the global DNS database is organised into zones, which servers answer for them and what each record type does.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-resolution-caching-and-security/">DNS resolution, caching and security</a><p>How a lookup is resolved step by step, where it is cached, and how DNS is attacked and protected.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/">Firewalls and stateful filtering</a><p>How stateful firewalls track connections, and what actually decides whether a service is exposed.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/ip-privacy-geolocation-and-ddos/">IP privacy, geolocation and DDoS</a><p>What a public IP address does and does not reveal, and how denial-of-service attacks work.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/addressing/ipv4-and-ipv6-addressing/">IPv4 and IPv6 addressing</a><p>How IPv4 and IPv6 addresses are structured, assigned and shared, and why IPv4 ran out.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/routing/nat-pat-and-cgnat/">NAT, PAT and CGNAT</a><p>How address translation lets many devices share one public address, and why it makes peer-to-peer connections hard.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/routing/routing-gateways-and-mtu/">Routing, gateways and MTU</a><p>How routers pick paths, what a default gateway does, and how path MTU discovery works and fails.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#the-binary-mathematics-of-subnetting">The Binary Mathematics of Subnetting</a></li><li class="l3"><a href="#the-fundamental-formulas">The Fundamental Formulas:</a></li><li class="l3"><a href="#the-bitwise-boolean-operations">The Bitwise Boolean Operations:</a></li><li class="l2"><a href="#cidr-prefix-reference-table-24-to-32">CIDR Prefix Reference Table (/24 to /32)</a></li><li class="l2"><a href="#the-magic-number-subnetting-algorithm">The &quot;Magic Number&quot; Subnetting Algorithm</a></li><li class="l3"><a href="#algorithm-steps">Algorithm Steps:</a></li><li class="l2"><a href="#worked-calculation-examples">Worked Calculation Examples</a></li><li class="l3"><a href="#example-1-full-subnet-deconstruction">Example 1: Full Subnet Deconstruction</a></li><li class="l3"><a href="#example-2-variable-length-subnet-masking-vlsm-network-design">Example 2: Variable Length Subnet Masking (VLSM) Network Design</a></li><li class="l2"><a href="#rfc-3021-point-to-point-links-using-31-subnets">RFC 3021: Point-to-Point Links Using /31 Subnets</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#off-by-one-broadcast-collision">Off-by-One Broadcast Collision</a></li><li class="l3"><a href="#incorrect-route-summarization-cidr-aggregation">Incorrect Route Summarization (CIDR Aggregation)</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

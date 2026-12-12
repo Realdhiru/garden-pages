@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NAT, PAT and CGNAT · garden</title>
+<meta name="description" content="How address translation lets many devices share one public address, and why it makes peer-to-peer connections hard.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/routing/nat-pat-and-cgnat/">
+<meta property="og:title" content="NAT, PAT and CGNAT">
+<meta property="og:description" content="How address translation lets many devices share one public address, and why it makes peer-to-peer connections hard.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/routing/nat-pat-and-cgnat/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><a href="/docs/networking/routing/">Routing and NAT</a><i>/</i><span>NAT, PAT and CGNAT</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>6 min read</span></div><h1>NAT, PAT and CGNAT</h1><p class="lede">How address translation lets many devices share one public address, and why it makes peer-to-peer connections hard.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/networking/">networking</a><a href="/tags/nat/">nat</a><a href="/tags/pat/">pat</a><a href="/tags/cgnat/">cgnat</a><a href="/tags/conntrack/">conntrack</a><a href="/tags/stun/">stun</a><a href="/tags/turn/">turn</a><a href="/tags/ice/">ice</a><a href="/tags/upnp/">upnp</a><a href="/tags/double-nat/">double-nat</a></span></div></header>
+<div class="prose"><p>Network Address Translation (NAT) was created as a temporary stopgap in 1994 (RFC 1631) to delay IPv4 address exhaustion. By rewriting Layer 3 and Layer 4 packet headers in real-time, NAT allows thousands of private devices to share a single public IPv4 address. While ubiquitous, NAT breaks the foundational end-to-end principle of the Internet, introduces subtle session synchronization failures, and necessitates complex traversal protocols (STUN, TURN, ICE).</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many users believe NAT is a security firewall (&quot;My devices are behind NAT, so they are completely safe from hackers&quot;), or conversely, that any device connected to the Internet can host a public server simply by creating a local port forward on their router.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>The &quot;NAT is a Firewall&quot; Security Fallacy</strong>: NAT was designed purely for address conservation, not security filtering. It drops unsolicited incoming packets only because it lacks an internal translation table entry, not because it inspects packet payloads. If an internal device executes an outbound connection (e.g. browsing a malicious website or opening a WebSocket), NAT happily maps two-way traffic for malicious payloads.</li>
+<li><strong>The Double NAT Multiplayer Gaming Lockout</strong>: Connecting an aftermarket gaming Wi-Fi router to an ISP fiber gateway that was not configured in &quot;Bridge Mode&quot;. Both routers run independent NAT and DHCP services. Voice chat and P2P matchmaking fail with &quot;Strict NAT&quot; because external STUN discovery discovers the intermediary private subnet (<code>192.168.0.x</code>) rather than the true public IP.</li>
+<li><strong>The CGNAT Port Forwarding Wall</strong>: A user subscribes to residential fiber and attempts to host an internal Minecraft or Nextcloud server. They configure port forwarding on their router, but external users cannot connect. The ISP has placed the subscriber behind <strong>Carrier-Grade NAT (CGNAT)</strong>; the router's WAN IP is an internal address (<code>100.64.x.x</code>), making local router port forwarding useless.</li>
+</ol>
+<h2 id="the-mechanics-of-port-address-translation-pat-napt">The Mechanics of Port Address Translation (PAT / NAPT)</h2>
+<p>The most common implementation of NAT in homes and enterprises is <strong>Port Address Translation (PAT)</strong>, also known as Network Address Port Translation (NAPT) or Linux IP Masquerading.</p>
+<pre class="code"><code>Internal Private LAN (192.168.1.0/24)                 NAT Router / Gateway                       Public Internet
+Laptop A: 192.168.1.50:52410 ───┐                  WAN IP: 203.0.113.5 (Public)                  Web Server: 142.250.190.46:443
+Phone B : 192.168.1.80:52410 ───┼──&gt; [ LAN ] ───&gt;  [ NAT conntrack table ] ───&gt; [ WAN ] ───&gt;
+                                 │                  Rewrites Src IP &amp; Port!
+                                 │
+                                 └── conntrack table entry:
+                                     Internal: 192.168.1.50:52410 &lt;──&gt; External: 203.0.113.5:61001
+                                     Internal: 192.168.1.80:52410 &lt;──&gt; External: 203.0.113.5:61002
+</code></pre>
+<h3 id="step-by-step-translation-walkthrough">Step-by-Step Translation Walkthrough:</h3>
+<ol>
+<li><strong>Outbound Transmission (SNAT - Source NAT)</strong>:
+<ul>
+<li>Laptop A transmits an HTTPS request to Google:
+<code>Src: 192.168.1.50:52410 | Dst: 142.250.190.46:443</code></li>
+<li>The NAT router receives the packet on its LAN interface.</li>
+<li>It checks its <strong><code>conntrack</code> (Connection Tracking)</strong> table.</li>
+<li>It allocates an available high ephemeral port on its public WAN interface (e.g. <code>61001</code>).</li>
+<li>It rewrites the IP header:
+<ul>
+<li><code>Src IP</code>: <code>192.168.1.50</code> <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\rightarrow</annotation></semantics></math></span> <code>203.0.113.5</code> (Router WAN IP).</li>
+<li><code>Src Port</code>: <code>52410</code> <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\rightarrow</annotation></semantics></math></span> <code>61001</code>.</li>
+</ul>
+</li>
+<li>It recalculates the IP and TCP checksums and transmits the packet onto the public Internet.</li>
+</ul>
+</li>
+<li><strong>Inbound Reply (DNAT - Destination NAT)</strong>:
+<ul>
+<li>Google responds to the public router:
+<code>Src: 142.250.190.46:443 | Dst: 203.0.113.5:61001</code></li>
+<li>The router inspects port <code>61001</code> against its <code>conntrack</code> table.</li>
+<li>It identifies that port <code>61001</code> belongs to <code>192.168.1.50:52410</code>.</li>
+<li>It rewrites the destination IP and port back to Laptop A and forwards the frame across the local LAN switch.</li>
+</ul>
+</li>
+</ol>
+<h3 id="inspecting-the-linux-kernel-conntrack-table">Inspecting the Linux Kernel Conntrack Table:</h3>
+<p>In Linux, NAT is handled by the Netfilter subsystem:</p>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> conntrack</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -L</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -p</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tcp</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Output:</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># tcp 6 431999 ESTABLISHED src=192.168.1.50 dst=142.250.190.46 sport=52410 dport=443 \</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">#                          src=142.250.190.46 dst=203.0.113.5 sport=443 dport=61001 [ASSURED]</span></span>
+<span class="line"></span></code></pre><h2 id="carrier-grade-nat-cgnat-rfc-6598">Carrier-Grade NAT (CGNAT - RFC 6598)</h2>
+<p>Due to severe exhaustion of IPv4 addresses, ISPs no longer allocate a dedicated public IPv4 address to every residential customer. Instead, they deploy <strong>Carrier-Grade NAT (CGNAT)</strong>:</p>
+<pre class="code"><code>[ Customer 1 LAN ] ──&gt; [ Home Router ] (WAN: 100.64.12.44)  ──┐
+                                                              ├──&gt; [ ISP CGNAT Gateway Router ] ──&gt; Public Internet
+[ Customer 2 LAN ] ──&gt; [ Home Router ] (WAN: 100.64.12.89)  ──┘     (Public IP: 198.51.100.25)     (Shared by 5,000 homes)
+</code></pre>
+<h3 id="the-rfc-6598-shared-address-space">The RFC 6598 Shared Address Space:</h3>
+<p>CGNAT uses the reserved prefix <strong><code>100.64.0.0/10</code></strong> (<code>100.64.0.0</code> to <code>100.127.255.255</code>).</p>
+<ul>
+<li><strong>How to Detect CGNAT</strong>: Check your home router's WAN (Internet) status page. If the WAN IP address falls between <code>100.64.0.0</code> and <code>100.127.255.255</code>, you are behind CGNAT.</li>
+<li><strong>Consequences</strong>: Inbound port forwarding at the home router is impossible because incoming connections cannot traverse the upstream ISP CGNAT router without manual ISP intervention (or purchasing a dedicated static IP add-on).</li>
+</ul>
+<h2 id="nat-traversal-technologies">NAT Traversal Technologies</h2>
+<p>Because NAT breaks direct peer-to-peer communication, networking protocols employ specialized traversal architectures:</p>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| The NAT Traversal Protocol Suite                                        |
+|                                                                         |
+| 1. UPnP / NAT-PMP : Automated local router port forward requests        |
+| 2. STUN           : Discovers external public IP and mapped NAT port    |
+| 3. TURN           : Relays encrypted media when symmetric NAT blocks P2P|
+| 4. ICE            : Combines STUN, TURN, and host candidates (WebRTC)   |
++-------------------------------------------------------------------------+
+</code></pre>
+<h3 id="upnp-universal-plug-and-play-and-nat-pmp">UPnP (Universal Plug and Play) and NAT-PMP</h3>
+<p>Allows local applications (e.g. BitTorrent clients, game consoles) to send an automated XML/SSDP command to the router: <em>&quot;Please forward external port 51413 to my internal IP on port 51413&quot;</em>.</p>
+<ul>
+<li><strong>Security Hazard</strong>: Any malware executing on any internal computer can silently instruct the router to open firewall ports to the Internet without administrative credentials. UPnP should be <strong>permanently disabled</strong> on secure networks.</li>
+</ul>
+<h3 id="stun-session-traversal-utilities-for-nat-rfc-5389">STUN (Session Traversal Utilities for NAT - RFC 5389)</h3>
+<p>A client sends a UDP packet to a public STUN server on the Internet. The STUN server inspects the incoming packet's source IP and port (as rewritten by the NAT router) and replies: <em>&quot;The Internet sees you as 203.0.113.5:61001&quot;</em>. This allows two peers to attempt UDP hole punching.</p>
+<h3 id="turn-traversal-using-relays-around-nat-rfc-5766">TURN (Traversal Using Relays around NAT - RFC 5766)</h3>
+<p>When strict or symmetric NAT prevents direct peer-to-peer UDP hole punching, both peers establish outbound connections to an intermediate public <strong>TURN relay server</strong>, which forwards encrypted traffic between them (used as the fallback in WebRTC and Tailscale DERP relays).</p>
+<h2 id="nat-behavioral-types-compared">NAT Behavioral Types compared</h2>
+<p>RFC 3489 and RFC 4787 classify NAT implementations based on how the router maps external addresses:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">NAT Type</th>
+<th style="text-align:left">Mapping Behavior</th>
+<th style="text-align:left">Filtering Behavior</th>
+<th style="text-align:left">Hole Punching Feasibility</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Full Cone (1-to-1)</strong></td>
+<td style="text-align:left">Consistent external port for all destinations</td>
+<td style="text-align:left">Anyone on Internet can send to mapped port</td>
+<td style="text-align:left">Trivial</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Restricted Cone</strong></td>
+<td style="text-align:left">Consistent external port for all destinations</td>
+<td style="text-align:left">Only remote IPs the host has sent traffic to can reply</td>
+<td style="text-align:left">High</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Port-Restricted Cone</strong></td>
+<td style="text-align:left">Consistent external port for all destinations</td>
+<td style="text-align:left">Only remote IP + Port combinations contacted can reply</td>
+<td style="text-align:left">High</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Symmetric NAT</strong></td>
+<td style="text-align:left"><strong>Generates a DIFFERENT external port for every unique destination</strong></td>
+<td style="text-align:left">Strict IP + Port match</td>
+<td style="text-align:left"><strong>Impossible without TURN Relay</strong></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-ftp-active-mode-breakdown">The FTP Active Mode Breakdown</h3>
+<ul>
+<li><strong>Symptom</strong>: Connecting to an external FTP server succeeds, but running <code>ls</code> or <code>dir</code> hangs indefinitely and times out.</li>
+<li><strong>Cause</strong>: In legacy FTP &quot;Active Mode&quot;, the client establishes a control channel to the server on port 21, and sends a plaintext command: <code>PORT 192,168,1,50,4,14</code> (telling the server to connect back to the client's private IP on port 1038). Because <code>192.168.1.50</code> is private and non-routable, the external server cannot connect back through the client's NAT.</li>
+<li><strong>Fix</strong>: Use FTP &quot;Passive Mode&quot; (<code>PASV</code>), where the client initiates the inbound data connection to the server, or enable Application Layer Gateway (ALG) helpers in the router firewall.</li>
+</ul>
+<h3 id="conntrack-table-exhaustion-panic">Conntrack Table Exhaustion Panic</h3>
+<ul>
+<li><strong>Symptom</strong>: During heavy BitTorrent downloads or network vulnerability scans, the Linux router suddenly drops all new network connections, while existing SSH sessions stay alive.</li>
+<li><strong>Cause</strong>: The Linux kernel conntrack table reached its maximum capacity (<code>nf_conntrack_max</code>). The kernel emits in <code>dmesg</code>: <code>nf_conntrack: table full, dropping packet</code>.</li>
+<li><strong>Fix</strong>: Increase the conntrack hash size and maximum entry limit:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> sysctl</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -w</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> net.netfilter.nf_conntrack_max=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">262144</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><a href="/docs/networking/addressing/ipv4-and-ipv6-addressing/" class="wikilink">IPv4 and IPv6 addressing</a></li>
+<li><a href="/docs/networking/addressing/subnetting-cidr-and-vlsm/" class="wikilink">Subnetting, CIDR and VLSM</a></li>
+<li><a href="/docs/networking/routing/routing-gateways-and-mtu/" class="wikilink">Routing, gateways and MTU</a></li>
+<li><a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/" class="wikilink">Firewalls and stateful filtering</a></li>
+<li><a href="/docs/networking/crypto-and-access/vpns-wireguard-and-tailscale/" class="wikilink">VPNs, WireGuard and Tailscale</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-hierarchy-and-records/">DNS hierarchy and records</a><p>How the global DNS database is organised into zones, which servers answer for them and what each record type does.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-resolution-caching-and-security/">DNS resolution, caching and security</a><p>How a lookup is resolved step by step, where it is cached, and how DNS is attacked and protected.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/foundations/ethernet-switching-and-arp/">Ethernet, switching and ARP</a><p>How frames move inside a local network and how ARP maps IP addresses to MAC addresses.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/ip-privacy-geolocation-and-ddos/">IP privacy, geolocation and DDoS</a><p>What a public IP address does and does not reveal, and how denial-of-service attacks work.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/ip-privacy-geolocation-and-ddos/">IP privacy, geolocation and DDoS</a><p>What a public IP address does and does not reveal, and how denial-of-service attacks work.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/firewalls/port-forwarding-reverse-proxies-and-tunnels/">Port forwarding, reverse proxies and tunnels</a><p>Three ways to expose a service beyond your LAN, and the risks and failure modes of each.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/routing/routing-gateways-and-mtu/">Routing, gateways and MTU</a><p>How routers pick paths, what a default gateway does, and how path MTU discovery works and fails.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/crypto-and-access/vpns-wireguard-and-tailscale/">VPNs, WireGuard and Tailscale</a><p>How VPNs and encrypted meshes connect machines across untrusted networks, with WireGuard and Tailscale as examples.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#the-mechanics-of-port-address-translation-pat-napt">The Mechanics of Port Address Translation (PAT / NAPT)</a></li><li class="l3"><a href="#step-by-step-translation-walkthrough">Step-by-Step Translation Walkthrough:</a></li><li class="l3"><a href="#inspecting-the-linux-kernel-conntrack-table">Inspecting the Linux Kernel Conntrack Table:</a></li><li class="l2"><a href="#carrier-grade-nat-cgnat-rfc-6598">Carrier-Grade NAT (CGNAT - RFC 6598)</a></li><li class="l3"><a href="#the-rfc-6598-shared-address-space">The RFC 6598 Shared Address Space:</a></li><li class="l2"><a href="#nat-traversal-technologies">NAT Traversal Technologies</a></li><li class="l3"><a href="#upnp-universal-plug-and-play-and-nat-pmp">UPnP (Universal Plug and Play) and NAT-PMP</a></li><li class="l3"><a href="#stun-session-traversal-utilities-for-nat-rfc-5389">STUN (Session Traversal Utilities for NAT - RFC 5389)</a></li><li class="l3"><a href="#turn-traversal-using-relays-around-nat-rfc-5766">TURN (Traversal Using Relays around NAT - RFC 5766)</a></li><li class="l2"><a href="#nat-behavioral-types-compared">NAT Behavioral Types compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-ftp-active-mode-breakdown">The FTP Active Mode Breakdown</a></li><li class="l3"><a href="#conntrack-table-exhaustion-panic">Conntrack Table Exhaustion Panic</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1.1 Welcome: is this Nix training for you? · garden</title>
+<meta name="description" content="“Nix” refers to a family of related tools, not one thing.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/course/getting-started/1-1-welcome-is-this-nix-training-for-you/">
+<meta property="og:title" content="1.1 Welcome: is this Nix training for you?">
+<meta property="og:description" content="“Nix” refers to a family of related tools, not one thing.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/course/getting-started/1-1-welcome-is-this-nix-training-for-you/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/course/">Nix 101 course</a><i>/</i><a href="/docs/nix/course/getting-started/">1. Getting started</a><i>/</i><span>1.1 Welcome: is this Nix training for you?</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>3 min read</span></div><h1>1.1 Welcome: is this Nix training for you?</h1><div class="meta"><span>Tended 11 Dec 2026</span></div></header>
+<div class="prose"><p><a href="/docs/nix/course/" class="wikilink">Nix 101 Course</a></p>
+<h2 id="the-five-names-that-are-easy-to-confuse">The five names that are easy to confuse</h2>
+<p>“Nix” refers to a family of related tools, not one thing. <strong>The Nix language</strong> is a lazy functional language used to describe values and build recipes. <strong>The Nix package manager</strong> evaluates those expressions, schedules builds, stores outputs under <code>/nix/store</code>, and manages profiles. <strong>nixpkgs</strong> is a large collection of package and module definitions written in Nix. <strong>NixOS</strong> is a Linux distribution whose system configuration is evaluated with Nix and activated as generations. <strong>Flakes</strong> are an experimental, standardized project interface and input-locking mechanism; they are not the language or the package manager itself.</p>
+<pre class="code"><code>Nix language expressions ──evaluated by──&gt; Nix package manager
+          │                                      │
+          ├── nixpkgs packages/modules            ├── derivations and store
+          ├── NixOS configuration                 └── profiles/builds
+          └── flake.nix interface (experimental)
+</code></pre>
+<p>This course suits developers, administrators, platform engineers, and curious Linux users who need repeatable tools or systems. You should be comfortable with a terminal, files, environment variables, and basic shell commands. Prior functional programming helps, but is not required. The first language lessons explain functions, attribute sets, lists, and lazy evaluation from scratch.</p>
+<h2 id="what-nix-is-useful-for">What Nix is useful for</h2>
+<p>Nix can construct isolated package environments, build software from declared inputs, pin a project’s dependency graph, create repeatable development shells, and—on NixOS—derive whole system generations from configuration. These properties help teams reproduce toolchains, test package changes without mutating global files, and roll back a system generation. They do not guarantee that arbitrary upstream build scripts are deterministic, that deployment secrets are safe, or that an application’s external services behave identically.</p>
+<p>Nix complements rather than replaces Docker, Kubernetes, and Terraform. Nix can build the image contents and toolchain; Docker packages a runtime filesystem and process boundary; Kubernetes schedules containerized workloads; Terraform manages external infrastructure APIs. The right boundary depends on the deployment problem.</p>
+<h2 id="a-useful-first-mental-model">A useful first mental model</h2>
+<p>Treat a Nix expression as a description that is evaluated into a <strong>derivation</strong> (a build recipe). Nix either obtains an already-built output from a binary cache or realizes the recipe locally. Store outputs are immutable and can coexist at different versions. A profile or NixOS generation is a named view over selected store paths. This is closer to constructing a value and switching a reference than editing <code>/usr/bin</code> in place; details appear in <a href="/docs/nix/course/nix-build-internals/4-1-what-actually-happens-when-you-run-nix-build/" class="wikilink">4.1 What actually happens when you run nix build</a> and the existing <a href="/docs/nix/fundamentals/nix-mental-model/" class="wikilink">Nix Mental Model</a>.</p>
+<h2 id="how-to-work-through-the-course">How to work through the course</h2>
+<p>Use a disposable project directory and a terminal. Read explanations before running commands; <code>nix profile</code> and garbage-collection operations affect user-visible package references. For NixOS examples, inspect configuration but do not apply changes to a production host while learning. Use <code>nix eval</code> for evaluation, <code>nix build --no-link</code> when you want a build without a <code>result</code> symlink, and VMs or disposable environments for system activation experiments.</p>
+<h2 id="common-misconception">Common misconception</h2>
+<p>“Declarative” does not mean the machine is automatically reproducible in every dimension. Reproducibility depends on pinned inputs, declared dependencies, controlled build behavior, and external state. A lock file pins source revisions; it does not pin your kernel, firmware, remote APIs, secret values, or nondeterministic build outputs by itself.</p>
+<h2 id="further-reading">Further reading</h2>
+<ul>
+<li><a href="https://nix.dev/manual/nix/stable/introduction" rel="noopener" class="external">Nix manual: introduction</a></li>
+<li><a href="https://nixos.org/manual/nixos/stable/" rel="noopener" class="external">NixOS manual</a></li>
+<li>Existing vault overview: <a href="/docs/nix/" class="wikilink">Nix and Linux learning path</a></li>
+<li>Next: <a href="/docs/nix/course/getting-started/1-2-why-nix-the-numbers-that-convince-skeptical-colleagues/" class="wikilink">1.2 Why Nix - the numbers that convince skeptical colleagues</a></li>
+</ul>
+</div>
+<nav class="pn"><span></span><a rel="next" href="/docs/nix/course/getting-started/1-2-why-nix-the-numbers-that-convince-skeptical-colleagues/"><small>Next</small>1.2 Why Nix: the numbers that convince skeptical colleagues</a></nav><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/course/">Nix 101 course</a><p>A 68-lesson course from first commands to flakes and overlays.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#the-five-names-that-are-easy-to-confuse">The five names that are easy to confuse</a></li><li class="l2"><a href="#what-nix-is-useful-for">What Nix is useful for</a></li><li class="l2"><a href="#a-useful-first-mental-model">A useful first mental model</a></li><li class="l2"><a href="#how-to-work-through-the-course">How to work through the course</a></li><li class="l2"><a href="#common-misconception">Common misconception</a></li><li class="l2"><a href="#further-reading">Further reading</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 114 63 100 60 74"/><g class="leaves"><ellipse cx="49.8" cy="123.8" rx="12" ry="5.0" transform="rotate(28 49.8 123.8)"/><ellipse cx="71.9" cy="107.1" rx="14" ry="5.9" transform="rotate(-28 71.9 107.1)"/><ellipse cx="46.4" cy="90.4" rx="16" ry="6.7" transform="rotate(28 46.4 90.4)"/><ellipse cx="70.2" cy="77.8" rx="12" ry="5.0" transform="rotate(-28 70.2 77.8)"/></g><ellipse class="bud" cx="60" cy="66" rx="6" ry="10"/></g></svg><p><b>Budding</b>Taking shape.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

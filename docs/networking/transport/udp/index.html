@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UDP · garden</title>
+<meta name="description" content="A connectionless transport with no handshake or retransmission, and where that trade-off pays off.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/transport/udp/">
+<meta property="og:title" content="UDP">
+<meta property="og:description" content="A connectionless transport with no handshake or retransmission, and where that trade-off pays off.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/transport/udp/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><a href="/docs/networking/transport/">Transport layer and sockets</a><i>/</i><span>UDP</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>6 min read</span></div><h1>UDP</h1><p class="lede">A connectionless transport with no handshake or retransmission, and where that trade-off pays off.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/networking/">networking</a><a href="/tags/udp/">udp</a><a href="/tags/transport/">transport</a><a href="/tags/quic/">quic</a><a href="/tags/http3/">http3</a><a href="/tags/voip/">voip</a><a href="/tags/amplification-attack/">amplification-attack</a><a href="/tags/sockets/">sockets</a></span></div></header>
+<div class="prose"><p>The User Datagram Protocol (UDP, RFC 768) provides an ultra-minimalist, connectionless, and unordered transport mechanism. By stripping away handshakes, flow control, and retransmissions, UDP achieves the lowest possible latency and minimal CPU overhead. It forms the backbone of real-time communication (VoIP, multiplayer gaming), network infrastructure (DNS, NTP), and modern transport innovations like <strong>QUIC and HTTP/3</strong>.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many beginners assume UDP is simply &quot;broken TCP&quot; or an inferior protocol that should be avoided because &quot;it loses packets&quot;.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>Head-of-Line Blocking in Real-Time Streaming</strong>: Building a real-time multiplayer game or voice chat application over TCP. When a single packet is dropped on a congested Wi-Fi link, TCP pauses delivery of all subsequent packets for 100–300ms while waiting for retransmission. Audio stutters and video freezes because the application cannot render new incoming frames until the obsolete missing packet is re-received.</li>
+<li><strong>Silent UDP Socket Buffer Overflow</strong>: A high-throughput telemetry collector receives 50,000 UDP metric packets per second. The application logs report zero errors, but 40% of all data is missing. Because UDP provides no backpressure or flow control, when the application thread pauses during garbage collection, the kernel's <strong>UDP Receive Buffer (<code>SO_RCVBUF</code>)</strong> fills completely, and the Linux kernel silently drops all subsequent packets.</li>
+<li><strong>The UDP Amplification Reflector Hazard</strong>: Leaving an open DNS resolver or NTP server exposed to the public Internet without rate-limiting. Attackers forge UDP packets with a victim's source IP, turning your server into an unwitting DDoS amplification weapon.</li>
+</ol>
+<h2 id="the-udp-header-architecture">The UDP Header Architecture</h2>
+<p>A UDP header is fixed at exactly <strong>8 bytes</strong> (compared to TCP's 20–60 bytes):</p>
+<pre class="code"><code>UDP Datagram Header Format (RFC 768)
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+┌───────────────────────────────┬───────────────────────────────┐
+│          Source Port          │       Destination Port        │ (16 bits each)
+├───────────────────────────────┼───────────────────────────────┤
+│            Length             │           Checksum            │ (16 bits each)
+└───────────────────────────────┴───────────────────────────────┘
+│                                                               │
+│                     Payload Data (Variable)                   │
+└───────────────────────────────────────────────────────────────┘
+</code></pre>
+<ol>
+<li><strong>Source Port (16 bits)</strong>: Port number of the sending application (or ephemeral port).</li>
+<li><strong>Destination Port (16 bits)</strong>: Port number of the receiving service (e.g. port 53 for DNS).</li>
+<li><strong>Length (16 bits)</strong>: Total size of the datagram in bytes (Header + Payload). Minimum length is 8 bytes.</li>
+<li><strong>Checksum (16 bits)</strong>: Error-checking field calculated over a pseudo-header (IP addresses), the UDP header, and payload. Optional in IPv4, but <strong>mandatory in IPv6</strong>.</li>
+</ol>
+<h2 id="datagram-semantics-vs-stream-abstractions">Datagram Semantics vs. Stream Abstractions</h2>
+<pre class="code"><code>TCP Stream Abstraction (Continuous Bytes, No Boundaries)
+  Write 1: &quot;Hello&quot; (5B) ──┐
+  Write 2: &quot;World&quot; (5B) ──┼──&gt; [ TCP Buffer ] ──&gt; Receiver reads: &quot;HelloWorld&quot; (10B in 1 read!)
+                          │                        (Application must parse delimiters)
+
+UDP Datagram Abstraction (Preserves Discrete Message Boundaries)
+  Send 1 : &quot;Hello&quot; (5B) ──&gt; [ UDP Packet 1 ] ──&gt; Recv 1: Returns exactly &quot;Hello&quot;
+  Send 2 : &quot;World&quot; (5B) ──&gt; [ UDP Packet 2 ] ──&gt; Recv 2: Returns exactly &quot;World&quot;
+</code></pre>
+<ul>
+<li><strong>No Framing Required</strong>: In TCP, the receiving application must write framing logic (e.g. newline terminators or length-prefixed bytes) because TCP may coalesce multiple <code>write()</code> calls into a single packet. In UDP, one <code>sendto()</code> system call corresponds to exactly one discrete datagram received by <code>recvfrom()</code>.</li>
+<li><strong>Stateless Communication</strong>: Senders transmit datagrams without establishing a handshake or verifying that the destination IP exists. The sender kernel executes zero retries.</li>
+</ul>
+<h2 id="modern-transport-innovation-quic-and-http-3">Modern Transport Innovation: QUIC and HTTP/3</h2>
+<p>Historically, the web ran exclusively over TCP. However, TCP's rigid kernel-level implementation created two severe bottlenecks:</p>
+<ol>
+<li><strong>TCP Head-of-Line (HoL) Blocking</strong>: When downloading 10 images concurrently over an HTTP/2 TCP connection, losing a packet for Image 1 blocks the delivery of bytes for Images 2–10.</li>
+<li><strong>Handshake Latency</strong>: Establishing a secure HTTPS connection required a TCP handshake (1 RTT) followed by a TLS 1.3 handshake (1 RTT) = 2 round trips before data could flow.</li>
+</ol>
+<pre class="code"><code>Protocol Stack Evolution:
+  HTTP/1.1 &amp; HTTP/2 Stack                  HTTP/3 Stack
+┌─────────────────────────┐               ┌─────────────────────────┐
+│     HTTP Application    │               │         HTTP/3          │
+├─────────────────────────┤               ├─────────────────────────┤
+│    TLS 1.2 / TLS 1.3    │               │  QUIC (Userspace Congestion,
+├─────────────────────────┤ ────────────&gt; │   Streams, &amp; TLS 1.3)   │
+│          TCP            │               ├─────────────────────────┤
+├─────────────────────────┤               │          UDP            │
+│           IP            │               │           IP            │
+└─────────────────────────┘               └─────────────────────────┘
+</code></pre>
+<h3 id="the-quic-architecture-rfc-9000">The QUIC Architecture (RFC 9000):</h3>
+<ul>
+<li><strong>Implemented in Userspace on Top of UDP</strong>: Bypasses slow OS kernel upgrade cycles.</li>
+<li><strong>Independent Stream Multiplexing</strong>: If a packet for Stream 1 is lost, Streams 2–10 continue delivering data to the browser with <strong>zero head-of-line blocking</strong>.</li>
+<li><strong>0-RTT Connection Resumption</strong>: Integrates TLS 1.3 encryption directly into the transport handshake, allowing returning clients to send HTTP requests in the very first network packet.</li>
+<li><strong>Connection Migration</strong>: Connections are identified by a 64-bit Connection ID, not the socket 5-tuple. When a smartphone switches from home Wi-Fi to cellular LTE (changing its IP address), the HTTP/3 stream continues seamlessly without disconnecting.</li>
+</ul>
+<h2 id="security-udp-amplification-attacks">Security: UDP Amplification Attacks</h2>
+<p>Because UDP is connectionless, the sender's source IP address is <strong>unauthenticated by default</strong>:</p>
+<pre class="code"><code>UDP Amplification Attack Mechanism:
+  1. Attacker sends 60-byte UDP query to an open DNS resolver.
+  2. Forges Source IP: Claims the packet came from Victim IP (203.0.113.99).
+  3. Sends query: &quot;dig ANY isc.org&quot; (Requests maximum DNS record data).
+  4. DNS Resolver generates massive 3,000-byte response.
+  5. Resolver transmits 3,000 bytes to VICTIM, NOT the attacker!
+
+  Amplification Factor: 3,000 / 60 = 50x Bandwidth Multiplier!
+</code></pre>
+<h3 id="common-amplification-factors">Common Amplification Factors:</h3>
+<ul>
+<li><strong>DNS Amplification</strong>: 20x to 50x multiplier.</li>
+<li><strong>NTP Monlist</strong>: 556x multiplier (a single query returns the last 600 hosts that contacted the server).</li>
+<li><strong>Memcached (CVE-2018-1000115)</strong>: Up to <strong>51,000x multiplier</strong> (sending a 15-byte request yielded a 750 KB payload).</li>
+</ul>
+<h3 id="remediation">Remediation:</h3>
+<ol>
+<li><strong>Network Egress Filtering (BCP 38 / RFC 2827)</strong>: ISPs must block outbound packets whose source IP does not belong to the customer's allocated subnet.</li>
+<li><strong>Response Rate Limiting (RRL)</strong>: Authoritative DNS servers throttle responses to identical client subnets.</li>
+</ol>
+<h2 id="transport-protocols-compared">Transport Protocols compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Feature</th>
+<th style="text-align:left">TCP</th>
+<th style="text-align:left">UDP</th>
+<th style="text-align:left">QUIC (HTTP/3)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Underlying Layer</strong></td>
+<td style="text-align:left">IP (Protocol 6)</td>
+<td style="text-align:left">IP (Protocol 17)</td>
+<td style="text-align:left">UDP (Protocol 17)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Reliability</strong></td>
+<td style="text-align:left">Guaranteed (Kernel retries)</td>
+<td style="text-align:left">Unreliable (No retries)</td>
+<td style="text-align:left">Guaranteed (Userspace retries)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ordering</strong></td>
+<td style="text-align:left">Strict in-order byte stream</td>
+<td style="text-align:left">Unordered datagrams</td>
+<td style="text-align:left">Independent stream ordering</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Encryption</strong></td>
+<td style="text-align:left">Optional (TLS on top)</td>
+<td style="text-align:left">None</td>
+<td style="text-align:left"><strong>Mandatory (Integrated TLS 1.3)</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Connection Setup</strong></td>
+<td style="text-align:left">1 RTT (3-way handshake)</td>
+<td style="text-align:left"><strong>0 RTT (Instantaneous)</strong></td>
+<td style="text-align:left">0-RTT or 1-RTT</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Head-of-Line Blocking</strong></td>
+<td style="text-align:left">Yes (Entire connection stalls)</td>
+<td style="text-align:left">No</td>
+<td style="text-align:left"><strong>No (Per-stream isolation)</strong></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-udp-socket-buffer-drop-silent-disaster">The UDP Socket Buffer Drop Silent Disaster</h3>
+<ul>
+<li><strong>Symptom</strong>: A syslog daemon or metrics collector receives millions of UDP packets, but analysis reveals major gaps in time series data.</li>
+<li><strong>Cause</strong>: The Linux kernel's default UDP receive buffer (<code>net.core.rmem_default</code>) is small (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>212</mn><mtext> KB</mtext></mrow><annotation encoding="application/x-tex">\approx 212\text{ KB}</annotation></semantics></math></span>). Bursts of traffic fill the queue before userspace threads can read from the socket.</li>
+<li><strong>Fix</strong>: Inspect drop statistics via <code>netstat -su</code>:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Check for "packet receive errors" or "receive buffer errors"</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">netstat</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -su</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> |</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> grep</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -E</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "errors|buffer"</span></span>
+<span class="line"></span></code></pre>Expand buffer size in the application via <code>setsockopt(..., SO_RCVBUF, ...)</code> or system-wide via sysctl:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> sysctl</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -w</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> net.core.rmem_max=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">26214400</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"> # 25 MB buffer</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h3 id="datagrams-exceeding-path-mtu">Datagrams Exceeding Path MTU</h3>
+<ul>
+<li><strong>Symptom</strong>: Sending 4000-byte UDP packets works on a local Gigabit switch, but fails when sent across a WAN or VPN.</li>
+<li><strong>Cause</strong>: Ethernet MTU is 1500 bytes. A 4000-byte datagram forces the sending kernel to fragment the packet into 3 IP fragments. If any intermediate firewall drops IP fragments, the entire datagram is lost with zero retransmission.</li>
+<li><strong>Rule</strong>: Never transmit UDP datagrams larger than <strong>1200 bytes</strong> across the Internet to ensure packets fit comfortably within standard MTU limits without triggering IP fragmentation.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><a href="/docs/networking/foundations/protocol-stacks-and-the-osi-model/" class="wikilink">Protocol stacks and the OSI model</a></li>
+<li><a href="/docs/networking/transport/tcp/" class="wikilink">TCP</a></li>
+<li><a href="/docs/networking/transport/sockets-and-ports/" class="wikilink">Sockets and ports</a></li>
+<li><a href="/docs/networking/dns/dns-hierarchy-and-records/" class="wikilink">DNS hierarchy and records</a></li>
+<li><a href="/docs/networking/threats/network-attacks-and-defenses/" class="wikilink">Network attacks and defenses</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-resolution-caching-and-security/">DNS resolution, caching and security</a><p>How a lookup is resolved step by step, where it is cached, and how DNS is attacked and protected.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/foundations/ethernet-switching-and-arp/">Ethernet, switching and ARP</a><p>How frames move inside a local network and how ARP maps IP addresses to MAC addresses.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/">Firewalls and stateful filtering</a><p>How stateful firewalls track connections, and what actually decides whether a service is exposed.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/ip-privacy-geolocation-and-ddos/">IP privacy, geolocation and DDoS</a><p>What a public IP address does and does not reveal, and how denial-of-service attacks work.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/transport/sockets-and-ports/">Sockets and ports</a><p>What a port really is, how the kernel delivers packets to the right process, and why binding to an interface matters.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/transport/tcp/">TCP</a><p>The handshake, sequence numbers, flow control and congestion control that make TCP a reliable byte stream.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#the-udp-header-architecture">The UDP Header Architecture</a></li><li class="l2"><a href="#datagram-semantics-vs-stream-abstractions">Datagram Semantics vs. Stream Abstractions</a></li><li class="l2"><a href="#modern-transport-innovation-quic-and-http-3">Modern Transport Innovation: QUIC and HTTP/3</a></li><li class="l3"><a href="#the-quic-architecture-rfc-9000">The QUIC Architecture (RFC 9000):</a></li><li class="l2"><a href="#security-udp-amplification-attacks">Security: UDP Amplification Attacks</a></li><li class="l3"><a href="#common-amplification-factors">Common Amplification Factors:</a></li><li class="l3"><a href="#remediation">Remediation:</a></li><li class="l2"><a href="#transport-protocols-compared">Transport Protocols compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-udp-socket-buffer-drop-silent-disaster">The UDP Socket Buffer Drop Silent Disaster</a></li><li class="l3"><a href="#datagrams-exceeding-path-mtu">Datagrams Exceeding Path MTU</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

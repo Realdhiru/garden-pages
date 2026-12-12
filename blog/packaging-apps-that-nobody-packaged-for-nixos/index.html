@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Packaging apps that nobody packaged for NixOS · garden</title>
+<meta name="description" content="How I wrote flakes for Codex, Zen Browser and BudsLink, and how I set up game launchers on the same system.">
+<link rel="canonical" href="https://garden.realdhiru.me/blog/packaging-apps-that-nobody-packaged-for-nixos/">
+<meta property="og:title" content="Packaging apps that nobody packaged for NixOS">
+<meta property="og:description" content="How I wrote flakes for Codex, Zen Browser and BudsLink, and how I set up game launchers on the same system.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://garden.realdhiru.me/blog/packaging-apps-that-nobody-packaged-for-nixos/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/blog/">Blog</a><i>/</i><span>Packaging apps that nobody packaged for NixOS</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Blog">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>2 min read</span></div><h1>Packaging apps that nobody packaged for NixOS</h1><p class="lede">How I wrote flakes for Codex, Zen Browser and BudsLink, and how I set up game launchers on the same system.</p><div class="meta"><time>12 Dec 2026</time><span class="tags"><a href="/tags/nixos/">nixos</a><a href="/tags/flakes/">flakes</a><a href="/tags/packaging/">packaging</a><a href="/tags/gaming/">gaming</a></span></div></header>
+<div class="prose"><p>Many desktop apps ship for Linux as a <code>.deb</code>, an AppImage or a tarball, and nothing else. That works on Ubuntu and breaks on NixOS, where programs cannot assume <code>/usr/lib</code> exists. When nixpkgs has no package, or an old one, I write a flake for it.</p>
+<h2 id="three-flakes-three-situations">Three flakes, three situations</h2>
+<ul>
+<li><strong>codex-flake.</strong> OpenAI ships the Linux ChatGPT and Codex desktop app only as an Ubuntu <code>.deb</code>, with no source. The flake unpacks the <code>.deb</code> and wraps the bundled Electron binary in a <code>buildFHSEnv</code> sandbox so it finds the library layout it expects. The <code>.deb</code> hash and <code>flake.lock</code> are pinned, so the build is reproducible. It supports x86-64 only because the vendor package is amd64.</li>
+<li><strong>zen-browser-flake.</strong> Packages the official Zen Browser release for x86-64 and aarch64, with Wayland and hardware acceleration. In-app update checks are turned off through Firefox policies, since Nix owns updates. CI checks for new upstream releases.</li>
+<li><strong>budslink-flake.</strong> Packages BudsLink, a tool that shows battery level and controls noise cancelling, ambient sound and touch gestures on Bluetooth earbuds over BlueZ sockets.</li>
+</ul>
+<h2 id="how-i-choose-the-method">How I choose the method</h2>
+<ol>
+<li>If the binary can be patched, use <code>patchelf</code> and the usual autoPatchelf hooks. See <a href="/docs/nix/packaging/elf-binaries-and-patchelf/" class="wikilink">ELF binaries and patchelf</a>.</li>
+<li>If it downloads or spawns foreign binaries at runtime, use an FHS environment. See <a href="/docs/nix/packaging/packaging-applications/" class="wikilink">Packaging applications</a>.</li>
+<li>Pin the hash. Add a script that updates it, so a new release is one commit.</li>
+<li>Keep the packaging in its own repository and consume it as a flake input, so the main config does not carry the build.</li>
+</ol>
+<h2 id="games-on-the-same-system">Games on the same system</h2>
+<p>I wanted to play on NixOS without losing the reproducibility. The setup in my config:</p>
+<ul>
+<li><strong>GameMode</strong> adjusts nice level and I/O priority while a game runs. The CPU governor settings are left alone, because TLP is the single power authority.</li>
+<li><strong>MangoHud</strong> gives an overlay for frame timing. NixOS has no module for it, so it is the package plus a plain config file.</li>
+<li><strong>32-bit graphics</strong> (<code>hardware.graphics.enable32Bit</code>) for older Wine and Proton titles.</li>
+<li><strong>Lutris, Bottles and ProtonUp-Qt</strong>, with Lutris given <code>vulkan-tools</code> inside its sandbox.</li>
+<li><strong>Everything under <code>~/Games</code>:</strong> game files, Wine prefixes, runners and Lutris state live together, with scripts to restore it on a new machine.</li>
+<li><strong>Network off by default:</strong> Windows programs cannot reach the network unless I add them to an allow list in the config.</li>
+<li><strong>Runners only through <code>umu-run</code> or Lutris.</strong> Running a runner's Wine binary directly fails on NixOS.</li>
+</ul>
+<p>The startup problems I solved on the way are in <a href="/blog/why-wine-games-took-a-minute-to-start/" class="wikilink">Why Wine games took a minute to start</a>.</p>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/nixos-desktop/how-the-config-is-organised/">How the Config Is Organised</a><p>The layers of the repository, what is a Nix generation and what is a live link, and how the safe rebuild works.</p></div></li><li><span class="stage stage-seedling" title="Seedling"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M12 15c0-2-1.5-4-5-4 0 2.5 1.5 4 5 4z"/></svg></span><div><a href="/blog/lowering-the-cpu-speed-made-my-battery-worse/">Lowering the CPU speed made my battery worse</a><p>On battery my laptop lagged and drew 22 W. The fix was to let the CPU run faster, not slower.</p></div></li><li><span class="stage stage-seedling" title="Seedling"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M12 15c0-2-1.5-4-5-4 0 2.5 1.5 4 5 4z"/></svg></span><div><a href="/blog/my-lockscreen-rejected-every-password/">My lockscreen rejected every password</a><p>On NixOS, installing hyprlock is not enough. It needs a PAM service, or every password is refused.</p></div></li><li><span class="stage stage-seedling" title="Seedling"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M12 15c0-2-1.5-4-5-4 0 2.5 1.5 4 5 4z"/></svg></span><div><a href="/blog/real-time-audio-on-nixos-needs-pam-limits/">Real-time audio on NixOS needs PAM limits</a><p>Why enabling rtkit was not enough to stop PipeWire crackling, and the three limits that fixed it.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#three-flakes-three-situations">Three flakes, three situations</a></li><li class="l2"><a href="#how-i-choose-the-method">How I choose the method</a></li><li class="l2"><a href="#games-on-the-same-system">Games on the same system</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 114 63 100 60 74"/><g class="leaves"><ellipse cx="49.8" cy="123.8" rx="12" ry="5.0" transform="rotate(28 49.8 123.8)"/><ellipse cx="71.9" cy="107.1" rx="14" ry="5.9" transform="rotate(-28 71.9 107.1)"/><ellipse cx="46.4" cy="90.4" rx="16" ry="6.7" transform="rotate(28 46.4 90.4)"/><ellipse cx="70.2" cy="77.8" rx="12" ry="5.0" transform="rotate(-28 70.2 77.8)"/></g><ellipse class="bud" cx="60" cy="66" rx="6" ry="10"/></g></svg><p><b>Budding</b>Taking shape.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

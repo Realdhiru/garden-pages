@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PipeWire internals · garden</title>
+<meta name="description" content="How PipeWire routes audio as a graph, with low latency and zero-copy buffers.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/desktop/pipewire-internals/">
+<meta property="og:title" content="PipeWire internals">
+<meta property="og:description" content="How PipeWire routes audio as a graph, with low latency and zero-copy buffers.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/desktop/pipewire-internals/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/desktop/">Wayland and desktop</a><i>/</i><span>PipeWire internals</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>5 min read</span></div><h1>PipeWire internals</h1><p class="lede">How PipeWire routes audio as a graph, with low latency and zero-copy buffers.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/linux/">linux</a><a href="/tags/audio/">audio</a><a href="/tags/alsa/">alsa</a><a href="/tags/pulseaudio/">pulseaudio</a><a href="/tags/jack/">jack</a><a href="/tags/pipewire/">pipewire</a><a href="/tags/wireplumber/">wireplumber</a><a href="/tags/dsp/">dsp</a></span></div></header>
+<div class="prose"><p>The Linux audio subsystem has evolved from rigid, single-client kernel drivers into an asynchronous, zero-copy, graph-based multimedia routing engine. Modern systems rely on <strong>PipeWire</strong> to unite consumer desktop audio with professional low-latency digital signal processing (DSP).</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many developers believe audio output simply consists of writing raw PCM wave bytes into an audio device file (<code>/dev/dsp</code>), or that configuring high-latency desktop audio is identical to configuring real-time studio recording.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>The PulseAudio / JACK Fragmentation Dilemma</strong>: Historically, desktop systems used PulseAudio for automatic hardware switching, Bluetooth routing, and per-app volume control, while musicians used JACK for synchronous, low-latency audio. Running both simultaneously required complex bridge daemons (<code>jack2-dbus</code>), inducing high CPU overhead, clock drift, and frequent audio stutter.</li>
+<li><strong>Buffer Underruns (XRUNs) from Frequency Scaling</strong>: When audio latency is tuned aggressively (e.g. buffer size <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≤</mo><mn>128</mn></mrow><annotation encoding="application/x-tex">\le 128</annotation></semantics></math></span> samples), an audio callback must complete within <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.6</mn><mtext>ms</mtext></mrow><annotation encoding="application/x-tex">2.6\text{ms}</annotation></semantics></math></span>. If the CPU governor drops frequency during quiet musical passages, the processing thread misses its deadline. The hardware audio DAC runs out of samples, producing an audible pop or click (<strong>XRUN</strong> - Buffer Underrun/Overrun).</li>
+<li><strong>Heavy Userspace DSP Bloat</strong>: Running heavyweight Python or Electron/GTK daemons (e.g. EasyEffects) to apply simple 10-band equalization. These daemons create separate audio loopback streams, adding unnecessary context switches, cache misses, and continuous 5–15% CPU load.</li>
+</ol>
+<h2 id="25-year-evolution-of-the-linux-audio-stack">25-Year Evolution of the Linux Audio Stack</h2>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| Generation 1: OSS (Open Sound System - 1990s)                           |
+| - Direct access to /dev/dsp.                                            |
+| - Flaw: Only ONE application could open the soundcard at a time.        |
++-------------------------------------------------------------------------+
+                                    |
+                                    v
++-------------------------------------------------------------------------+
+| Generation 2: ALSA (Advanced Linux Sound Architecture - 2002)           |
+| - Kernel hardware drivers (snd_hda_intel, snd_usb_audio).               |
+| - Userspace libasound (dmix software mixing). Primitive desktop routing.|
++-------------------------------------------------------------------------+
+                                    |
+            +-----------------------+-----------------------+
+            |                                               |
+            v                                               v
++-------------------------------+       +-------------------------------+
+| Generation 3a: PulseAudio     |       | Generation 3b: JACK           |
+| - Desktop mixing, Bluetooth,  |       | - Pro-audio, synchronous      |
+|   dynamic hotplugging.        |       | - Hard real-time constraints  |
+| - High latency (~20–100ms).   |       | - Complex, no consumer flow   |
++-------------------------------+       +-------------------------------+
+            |                                               |
+            +-----------------------+-----------------------+
+                                    |
+                                    v
++-------------------------------------------------------------------------+
+| Generation 4: PipeWire + WirePlumber (Modern Era)                       |
+| - Unified media graph uniting PulseAudio, JACK, and ALSA clients.       |
+| - Zero-copy shared memory buffer passing. Real-time scheduling.         |
+| - Dynamic quantum buffer sizing (Sub-3ms pro-audio to 100ms power-save).|
++-------------------------------------------------------------------------+
+</code></pre>
+<h2 id="pipewire-architecture-and-the-processing-graph">PipeWire Architecture and the Processing Graph</h2>
+<p>PipeWire models the entire system's audio, video, and MIDI topology as a <strong>Directed Acyclic Graph (DAG)</strong> of interconnected nodes:</p>
+<pre class="code"><code>[ Application: Spotify (PulseAudio API) ]
+                 |
+                 v (Port: output_FL / output_FR)
+      +----------+----------+
+      | Audio Shared Memory | (memfd_create zero-copy buffer)
+      +----------+----------+
+                 |
+                 v (Port: input_FL / input_FR)
+[ DSP Node: Native 10-Band Equalizer (builtin.biquad) ]
+                 |
+                 v
+[ Session Manager: WirePlumber (Volume &amp; Policy routing) ]
+                 |
+                 v (Port: playback_FL / playback_FR)
+[ Hardware Sink Node: ALSA Output (snd_hda_intel: Speakers) ]
+</code></pre>
+<h3 id="spa-simple-plugin-architecture">SPA (Simple Plugin Architecture)</h3>
+<p>PipeWire is built entirely atop SPA, an ultra-lightweight, header-only C plugin interface:</p>
+<ul>
+<li>Zero external runtime dependencies.</li>
+<li>Direct C function tables with zero virtual-method dispatch overhead.</li>
+<li>All audio processing nodes execute within a single coordinated real-time thread.</li>
+</ul>
+<h3 id="zero-copy-shared-memory-passing">Zero-Copy Shared Memory Passing</h3>
+<p>Audio data does not copy across UNIX domain sockets:</p>
+<ul>
+<li>When a client connects, PipeWire allocates shared memory via <code>memfd_create()</code>.</li>
+<li>The file descriptor is passed to the client via <code>SCM_RIGHTS</code>.</li>
+<li>Applications write raw PCM floats directly into shared memory. The hardware sink node reads from the exact same physical DRAM pages, eliminating userspace copies.</li>
+</ul>
+<h3 id="wireplumber-session-manager">WirePlumber Session Manager</h3>
+<p>PipeWire deliberately decouples <strong>graph mechanics</strong> (buffering, mixing, scheduling) from <strong>policy</strong> (which device is default, what volume to set, how Bluetooth profiles negotiate):</p>
+<ul>
+<li>WirePlumber acts as the policy engine.</li>
+<li>Written with modular Lua scripts and JSON schemas.</li>
+<li>Listens to kernel ALSA device events, creates PipeWire sink/source nodes, and dynamically links applications to outputs.</li>
+</ul>
+<h2 id="latency-math-clock-quantum-and-real-time-scheduling">Latency Math, Clock Quantum, and Real-Time Scheduling</h2>
+<p>Audio latency is strictly a function of buffer size (<strong>Quantum</strong>) and sample frequency (<strong>Clock Rate</strong>):</p>
+<div class="math"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Latency (seconds)</mtext><mo>=</mo><mfrac><mtext>Quantum (samples)</mtext><mtext>Sample Rate (Hz)</mtext></mfrac></mrow><annotation encoding="application/x-tex">\text{Latency (seconds)} = \frac{\text{Quantum (samples)}}{\text{Sample Rate (Hz)}}</annotation></semantics></math></span></div>
+<h3 id="example-calculations">Example Calculations</h3>
+<ul>
+<li><strong>Studio Low-Latency</strong>: <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Quantum</mtext><mo>=</mo><mn>64</mn></mrow><annotation encoding="application/x-tex">\text{Quantum} = 64</annotation></semantics></math></span>, <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Rate</mtext><mo>=</mo><mn>48000</mn><mtext>Hz</mtext></mrow><annotation encoding="application/x-tex">\text{Rate} = 48000\text{Hz}</annotation></semantics></math></span>:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Latency</mtext><mo>=</mo><mfrac><mn>64</mn><mn>48000</mn></mfrac><mo>≈</mo><mn>1.33</mn><mtext> </mtext><mtext>ms</mtext></mrow><annotation encoding="application/x-tex">\text{Latency} = \frac{64}{48000} \approx 1.33\,\text{ms}</annotation></semantics></math></span>$</li>
+<li><strong>Interactive Balanced Desktop</strong>: <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Quantum</mtext><mo>=</mo><mn>128</mn></mrow><annotation encoding="application/x-tex">\text{Quantum} = 128</annotation></semantics></math></span>, <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Rate</mtext><mo>=</mo><mn>48000</mn><mtext>Hz</mtext></mrow><annotation encoding="application/x-tex">\text{Rate} = 48000\text{Hz}</annotation></semantics></math></span>:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Latency</mtext><mo>=</mo><mfrac><mn>128</mn><mn>48000</mn></mfrac><mo>≈</mo><mn>2.67</mn><mtext> </mtext><mtext>ms</mtext></mrow><annotation encoding="application/x-tex">\text{Latency} = \frac{128}{48000} \approx 2.67\,\text{ms}</annotation></semantics></math></span>$</li>
+<li><strong>Battery-Saving Media Playback</strong>: <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Quantum</mtext><mo>=</mo><mn>1024</mn></mrow><annotation encoding="application/x-tex">\text{Quantum} = 1024</annotation></semantics></math></span>, <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Rate</mtext><mo>=</mo><mn>48000</mn><mtext>Hz</mtext></mrow><annotation encoding="application/x-tex">\text{Rate} = 48000\text{Hz}</annotation></semantics></math></span>:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Latency</mtext><mo>=</mo><mfrac><mn>1024</mn><mn>48000</mn></mfrac><mo>≈</mo><mn>21.33</mn><mtext> </mtext><mtext>ms</mtext></mrow><annotation encoding="application/x-tex">\text{Latency} = \frac{1024}{48000} \approx 21.33\,\text{ms}</annotation></semantics></math></span>$</li>
+</ul>
+<h3 id="real-time-scheduling-sched-fifo">Real-Time Scheduling (<code>SCHED_FIFO</code>)</h3>
+<p>To guarantee that the audio thread is never interrupted by background compilation or browser rendering, PipeWire requests real-time execution priority:</p>
+<ul>
+<li>RealtimeKit (<code>rtkit</code>) or PAM limits (<code>/etc/security/limits.conf</code>):<pre class="code"><code>@audio - rtprio 95
+@audio - memlock unlimited
+</code></pre>
+</li>
+<li>When configured, the Linux CFS scheduler grants PipeWire <code>SCHED_FIFO</code> or <code>SCHED_RR</code> priority. The audio thread preempts all ordinary userspace tasks instantly when hardware audio interrupts arrive.</li>
+</ul>
+<h2 id="native-dsp-filter-chains">Native DSP Filter-Chains</h2>
+<p>Instead of running external Equalizer daemons, PipeWire supports declarative, in-graph filter chains (<code>filter-chain.conf</code>):</p>
+<ul>
+<li>Executes inside the native PipeWire process graph.</li>
+<li>Uses hardware-accelerated SIMD instructions (AVX, SSE) to compute biquad IIR/FIR filter equations.</li>
+<li>Zero extra context switches, zero latency penalty, and less than <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.1</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">0.1\%</annotation></semantics></math></span> CPU overhead.</li>
+</ul>
+<h2 id="linux-audio-systems-compared">Linux Audio Systems compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Feature</th>
+<th style="text-align:left">Raw ALSA</th>
+<th style="text-align:left">PulseAudio</th>
+<th style="text-align:left">JACK</th>
+<th style="text-align:left">PipeWire</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Target Audience</strong></td>
+<td style="text-align:left">Low-level drivers</td>
+<td style="text-align:left">Consumer Desktop</td>
+<td style="text-align:left">Audio Engineers</td>
+<td style="text-align:left"><strong>Universal Standard</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Typical Latency</strong></td>
+<td style="text-align:left">Low (Hardware tied)</td>
+<td style="text-align:left">High (20–50ms)</td>
+<td style="text-align:left">Ultra-Low (1–5ms)</td>
+<td style="text-align:left"><strong>Dynamic (1–20ms)</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Bluetooth Audio</strong></td>
+<td style="text-align:left">Manual / Primitive</td>
+<td style="text-align:left">Excellent</td>
+<td style="text-align:left">None</td>
+<td style="text-align:left"><strong>Seamless (LDAC, AptX)</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Graph Topology</strong></td>
+<td style="text-align:left">None (1:1 stream)</td>
+<td style="text-align:left">Simple Sink/Source</td>
+<td style="text-align:left">Complex arbitrary graph</td>
+<td style="text-align:left"><strong>Full Dynamic DAG</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Zero-Copy Memory</strong></td>
+<td style="text-align:left">Kernel-space only</td>
+<td style="text-align:left">Socket copies</td>
+<td style="text-align:left">Shared memory</td>
+<td style="text-align:left"><strong>Native <code>memfd</code> zero-copy</strong></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="xruns-caused-by-cpu-c-state-wakeup-latency">XRUNs Caused by CPU C-State Wakeup Latency</h3>
+<ul>
+<li><strong>Symptom</strong>: Audio crackles and drops frames during music playback, but runs perfectly when running a heavy CPU compilation in the background.</li>
+<li><strong>Cause</strong>: The CPU package enters deep sleep (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mn>8</mn><mi mathvariant="normal">/</mi><mi>C</mi><mn>10</mn></mrow><annotation encoding="application/x-tex">C8/C10</annotation></semantics></math></span>). Transitioning out of <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mn>10</mn></mrow><annotation encoding="application/x-tex">C10</annotation></semantics></math></span> takes up to <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>300</mn><mtext> </mtext><mi>μ</mi><mtext>s</mtext></mrow><annotation encoding="application/x-tex">300\,\mu\text{s}</annotation></semantics></math></span>. If the audio quantum is set to an aggressive 64 samples (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.33</mn><mtext>ms</mtext></mrow><annotation encoding="application/x-tex">1.33\text{ms}</annotation></semantics></math></span>), the wakeup latency consumes nearly 25% of the entire processing window, causing periodic XRUNs.</li>
+<li><strong>Fix</strong>: Use a balanced quantum of 128 or 256 samples for general desktop use, or pin audio processing threads to dedicated cores that restrict deeper sleep states during real-time sessions.</li>
+</ul>
+<h3 id="hardware-lockups-via-legacy-alsa-direct-access">Hardware Lockups via Legacy ALSA Direct Access</h3>
+<ul>
+<li><strong>Symptom</strong>: An application fails to produce sound with error: <code>Device or resource busy</code> (<code>EBUSY</code>).</li>
+<li><strong>Cause</strong>: An unpatched application attempted to open <code>/dev/snd/pcmC0D0p</code> directly with exclusive <code>O_EXCL</code> flags instead of routing through PipeWire's ALSA plugin (<code>libasound_module_pcm_pipewire.so</code>).</li>
+<li><strong>Fix</strong>: Deploy system-wide ALSA configuration (<code>/etc/asound.conf</code>) redirecting default ALSA PCM traffic to PipeWire.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/linux/linux-foundations/" class="wikilink">Linux foundations</a></li>
+<li><a href="/docs/nix/linux/ipc-and-event-systems/" class="wikilink">IPC and event systems</a></li>
+<li><a href="/docs/nix/linux/power-and-event-design/" class="wikilink">Power and event design</a></li>
+<li><a href="/docs/nix/desktop/linux-graphics-stack-drm-and-kms/" class="wikilink">Linux graphics stack, DRM and KMS</a></li>
+<li><a href="/docs/nix/desktop/wayland-architecture/" class="wikilink">Wayland architecture</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/desktop/alsa-pulseaudio-and-pipewire/">ALSA, PulseAudio and PipeWire</a><p>How 25 years of Linux audio servers fit together, what each layer does, and why PipeWire replaced PulseAudio and JACK.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/nixos-desktop/audio-and-bluetooth-problems/">Audio and Bluetooth Problems</a><p>Why audio crackled under load and why Bluetooth earbuds fell into the mono headset profile, with the fixes.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/fray/pure-rust-audio-and-stft-pipeline/">Pure-Rust Audio and STFT Pipeline</a><p>How fray decodes, resamples, transforms and mixes audio in Rust without Python, and the edge cases that broke early versions.</p></div></li><li><span class="stage stage-seedling" title="Seedling"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M12 15c0-2-1.5-4-5-4 0 2.5 1.5 4 5 4z"/></svg></span><div><a href="/blog/real-time-audio-on-nixos-needs-pam-limits/">Real-time audio on NixOS needs PAM limits</a><p>Why enabling rtkit was not enough to stop PipeWire crackling, and the three limits that fixed it.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/desktop/alsa-pulseaudio-and-pipewire/">ALSA, PulseAudio and PipeWire</a><p>How 25 years of Linux audio servers fit together, what each layer does, and why PipeWire replaced PulseAudio and JACK.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/nixos-desktop/audio-and-bluetooth-problems/">Audio and Bluetooth Problems</a><p>Why audio crackled under load and why Bluetooth earbuds fell into the mono headset profile, with the fixes.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/desktop/linux-graphics-stack-drm-and-kms/">Linux graphics stack, DRM and KMS</a><p>How the kernel's DRM and KMS subsystems separate rendering from scanout and talk to the display.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li><li><span class="stage stage-seedling" title="Seedling"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M12 15c0-2-1.5-4-5-4 0 2.5 1.5 4 5 4z"/></svg></span><div><a href="/blog/real-time-audio-on-nixos-needs-pam-limits/">Real-time audio on NixOS needs PAM limits</a><p>Why enabling rtkit was not enough to stop PipeWire crackling, and the three limits that fixed it.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/desktop/wayland-architecture/">Wayland architecture</a><p>Wayland is a protocol, not a server. This explains how compositors, clients and the kernel fit together.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#25-year-evolution-of-the-linux-audio-stack">25-Year Evolution of the Linux Audio Stack</a></li><li class="l2"><a href="#pipewire-architecture-and-the-processing-graph">PipeWire Architecture and the Processing Graph</a></li><li class="l3"><a href="#spa-simple-plugin-architecture">SPA (Simple Plugin Architecture)</a></li><li class="l3"><a href="#zero-copy-shared-memory-passing">Zero-Copy Shared Memory Passing</a></li><li class="l3"><a href="#wireplumber-session-manager">WirePlumber Session Manager</a></li><li class="l2"><a href="#latency-math-clock-quantum-and-real-time-scheduling">Latency Math, Clock Quantum, and Real-Time Scheduling</a></li><li class="l3"><a href="#example-calculations">Example Calculations</a></li><li class="l3"><a href="#real-time-scheduling-sched-fifo">Real-Time Scheduling (SCHED_FIFO)</a></li><li class="l2"><a href="#native-dsp-filter-chains">Native DSP Filter-Chains</a></li><li class="l2"><a href="#linux-audio-systems-compared">Linux Audio Systems compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#xruns-caused-by-cpu-c-state-wakeup-latency">XRUNs Caused by CPU C-State Wakeup Latency</a></li><li class="l3"><a href="#hardware-lockups-via-legacy-alsa-direct-access">Hardware Lockups via Legacy ALSA Direct Access</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 114 63 100 60 74"/><g class="leaves"><ellipse cx="49.8" cy="123.8" rx="12" ry="5.0" transform="rotate(28 49.8 123.8)"/><ellipse cx="71.9" cy="107.1" rx="14" ry="5.9" transform="rotate(-28 71.9 107.1)"/><ellipse cx="46.4" cy="90.4" rx="16" ry="6.7" transform="rotate(28 46.4 90.4)"/><ellipse cx="70.2" cy="77.8" rx="12" ry="5.0" transform="rotate(-28 70.2 77.8)"/></g><ellipse class="bud" cx="60" cy="66" rx="6" ry="10"/></g></svg><p><b>Budding</b>Taking shape.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

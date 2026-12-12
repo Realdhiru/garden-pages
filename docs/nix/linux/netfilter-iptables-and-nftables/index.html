@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Netfilter, iptables and nftables · garden</title>
+<meta name="description" content="How the kernel hooks, tables and chains filter, route and rewrite packets.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/linux/netfilter-iptables-and-nftables/">
+<meta property="og:title" content="Netfilter, iptables and nftables">
+<meta property="og:description" content="How the kernel hooks, tables and chains filter, route and rewrite packets.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/linux/netfilter-iptables-and-nftables/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/linux/">Linux foundations</a><i>/</i><span>Netfilter, iptables and nftables</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>6 min read</span></div><h1>Netfilter, iptables and nftables</h1><p class="lede">How the kernel hooks, tables and chains filter, route and rewrite packets.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/linux/">linux</a><a href="/tags/networking/">networking</a><a href="/tags/netfilter/">netfilter</a><a href="/tags/iptables/">iptables</a><a href="/tags/nftables/">nftables</a><a href="/tags/firewall/">firewall</a><a href="/tags/kernel/">kernel</a><a href="/tags/syscalls/">syscalls</a></span></div></header>
+<div class="prose"><p>Every packet that enters or leaves a Linux system is intercepted by the Linux kernel's networking subsystem. Understanding how Linux filters, routes, and mangles network traffic requires demystifying the kernel-level hooks (<strong>Netfilter</strong>), the data structures representing packets (<strong><code>sk_buff</code></strong>), the userspace rule engines (<strong><code>iptables</code></strong> / <strong><code>nftables</code></strong>), and how this translates declaratively into <strong>NixOS</strong>.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many administrators treat a firewall as a simple static blacklist/whitelist file or assume running an <code>iptables</code> or <code>ufw</code> command is an isolated userspace program running in the background.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>Imperative Rule Volatility on Declarative Systems (NixOS)</strong>: Running <code>sudo iptables -I INPUT ...</code> modifies in-kernel tables dynamically, but provides zero persistence. On reboot or running a NixOS generation switch (<code>nixos-rebuild switch</code>), the firewall service re-evaluates its declarative definitions and silently wipes manual rules.</li>
+<li><strong>First-Match Evaluation Traps</strong>: Assuming rule order does not matter. The kernel Netfilter engine evaluates rules strictly top-to-bottom. Appending (<code>-A</code>) an <code>ACCEPT</code> rule after a generic <code>DROP</code> rule renders the <code>ACCEPT</code> rule completely dead code.</li>
+<li><strong>Index Shifts on Deletion</strong>: Using line numbers (<code>sudo iptables -D INPUT 1</code>) to delete rules. Inserting or deleting another rule shifts all numeric indices down or up by one, causing administrators to inadvertently drop critical SSH or VPN rules instead of the intended target.</li>
+<li><strong>Protocol Blindspots (TCP vs. UDP)</strong>: Opening a TCP port (e.g., port 7236 for Miracast RTSP control) while forgetting UDP (used for actual media streaming), leading to half-working connections that pass handshakes but drop data.</li>
+</ol>
+<h2 id="kernel-level-architecture-netfilter-and-sk-buff">Kernel-Level Architecture: Netfilter and <code>sk_buff</code></h2>
+<p>Inside the Linux kernel, packet filtering does not occur in userspace. It is executed inside CPU Ring 0 by <strong>Netfilter</strong> hooks embedded directly into the IP network stack:</p>
+<pre class="code"><code>[ Incoming Network Signal (Ethernet / Wi-Fi) ]
+                      │
+                      ▼
+[ Network Interface Card (NIC) &amp; Hardware Driver ]
+                      │ (Hardware IRQ / NAPI Poll)
+                      ▼
+           Allocates `struct sk_buff`
+                      │
+                      ▼
+       ┌───────────────────────────────┐
+       │   NF_INET_PRE_ROUTING Hook    │ (PREROUTING: DNAT, raw mangling)
+       └──────────────┬────────────────┘
+                      │
+                      ▼
+            [ Routing Decision ]
+           /                    \
+(Destination is local machine)   (Destination is another host)
+         │                                    │
+         ▼                                    ▼
+┌──────────────────────────────┐    ┌──────────────────────────────┐
+│    NF_INET_LOCAL_IN Hook     │    │     NF_INET_FORWARD Hook     │
+│ (The INPUT Chain / Firewall) │    │  (Routing / Gateway traffic) │
+└──────────────┬───────────────┘    └──────────────┬───────────────┘
+               │                                   │
+               ▼                                   ▼
+      Passes Rule Evaluation?               Outgoing NIC
+      ├── NO  ──► DROP (Wiped from RAM)
+      └── YES ──► Socket Buffer (Layer 4)
+               │
+               ▼
+┌──────────────────────────────┐
+│      Userspace (Ring 3)      │
+│  read() / recv() on Socket   │
+│  (e.g., RDP, VNC, Miracast)  │
+└──────────────────────────────┘
+</code></pre>
+<h3 id="the-socket-buffer-struct-sk-buff">The Socket Buffer (<code>struct sk_buff</code>)</h3>
+<p>Every network packet in Linux is held in a kernel structure called an <code>sk_buff</code> (<code>include/linux/skbuff.h</code>). It contains:</p>
+<ul>
+<li>Raw packet headers (Layer 2 MAC, Layer 3 IP, Layer 4 TCP/UDP).</li>
+<li>Network interface metadata (<code>dev</code>).</li>
+<li>Packet mark and connection tracking state (<code>nf_conn</code>).</li>
+<li>Payload data pointers.</li>
+</ul>
+<p>When an incoming packet triggers the <code>NF_INET_LOCAL_IN</code> hook, the kernel loops over the linked list of registered filter rules. If a rule matches, the kernel executes the target action (<code>NF_ACCEPT</code>, <code>NF_DROP</code>, <code>NF_QUEUE</code>).</p>
+<h2 id="the-iptables-abstraction-tables-chains-and-targets">The iptables Abstraction: Tables, Chains, and Targets</h2>
+<p>An <code>iptables</code> configuration is organized hierarchically:</p>
+<div class="math"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Tables</mtext><mo>⟶</mo><mtext>Chains</mtext><mo>⟶</mo><mtext>Rules</mtext><mo>⟶</mo><mtext>Targets</mtext></mrow><annotation encoding="application/x-tex">\text{Tables} \longrightarrow \text{Chains} \longrightarrow \text{Rules} \longrightarrow \text{Targets}</annotation></semantics></math></span></div>
+<h3 id="tables-functional-classification">Tables (Functional Classification)</h3>
+<ul>
+<li><strong><code>filter</code></strong> (Default): Packet filtering (security firewall). Contains <code>INPUT</code>, <code>OUTPUT</code>, <code>FORWARD</code>.</li>
+<li><strong><code>nat</code></strong>: Network Address Translation (port forwarding, masquerading). Contains <code>PREROUTING</code>, <code>POSTROUTING</code>, <code>OUTPUT</code>.</li>
+<li><strong><code>mangle</code></strong>: Packet header modification (TOS, TTL, MARK).</li>
+<li><strong><code>raw</code></strong>: Bypasses connection tracking (<code>conntrack</code>).</li>
+</ul>
+<h3 id="standard-chains">Standard Chains</h3>
+<ul>
+<li><strong><code>INPUT</code></strong>: Packets addressed to local processes on this machine.</li>
+<li><strong><code>OUTPUT</code></strong>: Packets originating from local processes heading outbound.</li>
+<li><strong><code>FORWARD</code></strong>: Packets routed through this machine to a different destination.</li>
+</ul>
+<h3 id="anatomical-breakdown-of-a-rule-command">Anatomical Breakdown of a Rule Command</h3>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> iptables</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -I</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> INPUT</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -p</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tcp</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --dport</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 3389</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -j</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ACCEPT</span></span>
+<span class="line"></span></code></pre><div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Flag</th>
+<th style="text-align:left">Meaning</th>
+<th style="text-align:left">Technical Operation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong><code>-I INPUT 1</code></strong></td>
+<td style="text-align:left"><strong>Insert at index 1</strong></td>
+<td style="text-align:left">Puts this rule at the absolute top of the <code>INPUT</code> chain so it takes precedence over subsequent rules. (Contrast with <code>-A</code> to Append at the end).</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>-D INPUT 1</code></strong></td>
+<td style="text-align:left"><strong>Delete index 1</strong></td>
+<td style="text-align:left">Removes whatever rule currently occupies slot 1.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>-p tcp</code></strong></td>
+<td style="text-align:left"><strong>Protocol</strong></td>
+<td style="text-align:left">Evaluates Layer 4 protocol number (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>6</mn><mo>=</mo><mtext>TCP</mtext><mo separator="true">,</mo><mn>17</mn><mo>=</mo><mtext>UDP</mtext></mrow><annotation encoding="application/x-tex">6 = \text{TCP}, 17 = \text{UDP}</annotation></semantics></math></span>).</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>--dport 3389</code></strong></td>
+<td style="text-align:left"><strong>Destination Port</strong></td>
+<td style="text-align:left">Matches destination port field in the TCP header (3389 = Microsoft RDP).</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>-j ACCEPT</code></strong></td>
+<td style="text-align:left"><strong>Jump Target</strong></td>
+<td style="text-align:left">If matched, jump immediately to the <code>ACCEPT</code> verdict. The kernel stops further rule evaluation and delivers the packet.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="common-application-port-roles">Common Application Port Roles</h2>
+<p>When configuring desktop and rice environments, specific ports must be open in the <code>INPUT</code> chain:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Port</th>
+<th style="text-align:left">Protocol</th>
+<th style="text-align:left">Common Service / Application</th>
+<th style="text-align:left">Role in Linux / Rice</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong><code>3389</code></strong></td>
+<td style="text-align:left">TCP</td>
+<td style="text-align:left">RDP (Remote Desktop Protocol)</td>
+<td style="text-align:left">Remote desktop via <code>xrdp</code> or GNOME Remote Desktop.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>5900</code></strong></td>
+<td style="text-align:left">TCP</td>
+<td style="text-align:left">VNC (Virtual Network Computing)</td>
+<td style="text-align:left">Wayland/X11 screen sharing (<code>wayvnc</code>, <code>x11vnc</code>).</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>7236</code></strong></td>
+<td style="text-align:left">TCP &amp; UDP</td>
+<td style="text-align:left">Miracast / Wi-Fi Display / RTSP</td>
+<td style="text-align:left">Screencasting to Smart TVs / GNOME Network Displays / MiracleCast. TCP handles RTSP control; UDP handles stream delivery.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>22</code></strong></td>
+<td style="text-align:left">TCP</td>
+<td style="text-align:left">SSH (Secure Shell)</td>
+<td style="text-align:left">Remote command line and SFTP file transfer.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>53317</code></strong></td>
+<td style="text-align:left">TCP &amp; UDP</td>
+<td style="text-align:left">LocalSend</td>
+<td style="text-align:left">Local cross-platform peer-to-peer file transfer.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>1714:1764</code></strong></td>
+<td style="text-align:left">TCP &amp; UDP</td>
+<td style="text-align:left">KDE Connect</td>
+<td style="text-align:left">Phone-to-desktop synchronization, notifications, and clipboard.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="modern-linux-iptables-nft-vs-native-nftables">Modern Linux: iptables-nft vs. Native nftables</h2>
+<p>Traditional <code>iptables</code> used separate command binaries for IPv4 (<code>iptables</code>) and IPv6 (<code>ip6tables</code>), each operating with atomic blob table replacements that suffered from slow rule updates at scale.</p>
+<p>Modern Linux distributions (including NixOS) use <strong><code>nftables</code></strong>:</p>
+<ul>
+<li>A single unified kernel virtual machine (<code>nf_tables</code>) executing bytecode inside the kernel.</li>
+<li>Shared rule syntax for IPv4, IPv6, and Layer 2 ARP.</li>
+<li><code>iptables</code> commands on modern systems are typically symlinked to <code>iptables-nft</code>, an emulation layer translating legacy syntax into <code>nftables</code> bytecode transactions.</li>
+</ul>
+<h2 id="the-idiomatic-nixos-approach-declarative-firewall">The Idiomatic NixOS Approach (Declarative Firewall)</h2>
+<p>In NixOS, you do not write imperative <code>iptables</code> commands. Instead, NixOS provides a declarative module abstraction (<code>networking.firewall</code>) that automatically compiles down to optimal kernel firewall rules during activation.</p>
+<h3 id="configuration-configuration-nix-or-host-module">Configuration (<code>configuration.nix</code> or host module)</h3>
+<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{ config</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">,</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> pkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">,</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> ... </span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}:</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  networking</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">firewall</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    enable</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    </span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    # Open specific TCP ports (e.g., RDP, VNC, Miracast RTSP)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    allowedTCPPorts</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">3389</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 5900</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 7236</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ];</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    </span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    # Open specific UDP ports (e.g., Miracast media streaming)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    allowedUDPPorts</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">7236</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ];</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    </span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    # Open port ranges (e.g., KDE Connect)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    allowedTCPPortRanges</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">      { </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">from</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1714</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">; </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">to</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1764</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">; }</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    ];</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    allowedUDPPortRanges</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">      { </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">from</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1714</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">; </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">to</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1764</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">; }</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    ];</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  };</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span>
+<span class="line"></span></code></pre><h3 id="automatic-module-propagation">Automatic Module Propagation</h3>
+<p>When an official NixOS service is enabled (such as <code>services.xserver.displayManager</code> or <code>services.openssh.enable = true;</code>), the service module automatically injects its required ports into <code>config.networking.firewall.allowedTCPPorts</code> via the NixOS module evaluation engine (<code>evalModules</code>).</p>
+<h2 id="diagnostics-and-triage-commands">Diagnostics and Triage Commands</h2>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 1. Inspect live rules with packet counters and line numbers</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> iptables</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -L</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> INPUT</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -n</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -v</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --line-numbers</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 2. Inspect active native nftables ruleset</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> nft</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> list</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ruleset</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 3. Check which process is actively listening on a port</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ss</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -tulpn</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> |</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> grep</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -E</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> '3389|5900|7236'</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 4. Monitor dropped packets in real-time kernel ring buffer</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> dmesg</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -w</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> |</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> grep</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -i</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> firewall</span></span>
+<span class="line"></span></code></pre><h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/linux/linux-foundations/" class="wikilink">Linux foundations</a></li>
+<li><a href="/docs/nix/linux/processes-threads-and-namespaces/" class="wikilink">Processes, threads and namespaces</a></li>
+<li><a href="/docs/nix/nixos/nixos-modules/" class="wikilink">NixOS modules</a></li>
+<li><a href="/docs/nix/linux/boot-init-and-systemd/" class="wikilink">Boot, init and systemd</a></li>
+<li><a href="/docs/nix/references/" class="wikilink">References</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/">Firewalls and stateful filtering</a><p>How stateful firewalls track connections, and what actually decides whether a service is exposed.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/d-bus/">D-Bus</a><p>The message bus that connects system daemons, compositors and desktop applications on Linux.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-hierarchy-and-records/">DNS hierarchy and records</a><p>How the global DNS database is organised into zones, which servers answer for them and what each record type does.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-resolution-caching-and-security/">DNS resolution, caching and security</a><p>How a lookup is resolved step by step, where it is cached, and how DNS is attacked and protected.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/linux-foundations/">Linux foundations</a><p>What a Linux distribution is made of, with the distribution-specific conventions stripped away.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/references/">References</a><p>Standards, kernel documentation, POSIX references and official manuals behind the Linux and Nix notes.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#kernel-level-architecture-netfilter-and-sk-buff">Kernel-Level Architecture: Netfilter and sk_buff</a></li><li class="l3"><a href="#the-socket-buffer-struct-sk-buff">The Socket Buffer (struct sk_buff)</a></li><li class="l2"><a href="#the-iptables-abstraction-tables-chains-and-targets">The iptables Abstraction: Tables, Chains, and Targets</a></li><li class="l3"><a href="#tables-functional-classification">Tables (Functional Classification)</a></li><li class="l3"><a href="#standard-chains">Standard Chains</a></li><li class="l3"><a href="#anatomical-breakdown-of-a-rule-command">Anatomical Breakdown of a Rule Command</a></li><li class="l2"><a href="#common-application-port-roles">Common Application Port Roles</a></li><li class="l2"><a href="#modern-linux-iptables-nft-vs-native-nftables">Modern Linux: iptables-nft vs. Native nftables</a></li><li class="l2"><a href="#the-idiomatic-nixos-approach-declarative-firewall">The Idiomatic NixOS Approach (Declarative Firewall)</a></li><li class="l3"><a href="#configuration-configuration-nix-or-host-module">Configuration (configuration.nix or host module)</a></li><li class="l3"><a href="#automatic-module-propagation">Automatic Module Propagation</a></li><li class="l2"><a href="#diagnostics-and-triage-commands">Diagnostics and Triage Commands</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 114 63 100 60 74"/><g class="leaves"><ellipse cx="49.8" cy="123.8" rx="12" ry="5.0" transform="rotate(28 49.8 123.8)"/><ellipse cx="71.9" cy="107.1" rx="14" ry="5.9" transform="rotate(-28 71.9 107.1)"/><ellipse cx="46.4" cy="90.4" rx="16" ry="6.7" transform="rotate(28 46.4 90.4)"/><ellipse cx="70.2" cy="77.8" rx="12" ry="5.0" transform="rotate(-28 70.2 77.8)"/></g><ellipse class="bud" cx="60" cy="66" rx="6" ry="10"/></g></svg><p><b>Budding</b>Taking shape.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

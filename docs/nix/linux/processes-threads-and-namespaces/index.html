@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Processes, threads and namespaces · garden</title>
+<meta name="description" content="How Linux represents tasks, schedules them and isolates them with namespaces and cgroups.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/linux/processes-threads-and-namespaces/">
+<meta property="og:title" content="Processes, threads and namespaces">
+<meta property="og:description" content="How Linux represents tasks, schedules them and isolates them with namespaces and cgroups.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/linux/processes-threads-and-namespaces/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/linux/">Linux foundations</a><i>/</i><span>Processes, threads and namespaces</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>8 min read</span></div><h1>Processes, threads and namespaces</h1><p class="lede">How Linux represents tasks, schedules them and isolates them with namespaces and cgroups.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/linux/">linux</a><a href="/tags/processes/">processes</a><a href="/tags/threads/">threads</a><a href="/tags/namespaces/">namespaces</a><a href="/tags/cgroups/">cgroups</a><a href="/tags/task-struct/">task_struct</a><a href="/tags/containers/">containers</a></span></div></header>
+<div class="prose"><p>In Linux, execution, scheduling, and resource isolation do not depend on heavyweight hardware virtualization. Instead, the Linux kernel manages execution units through a unified <code>task_struct</code> abstraction and implements virtualization primitives via <strong>Namespaces</strong> and <strong>Control Groups (cgroups)</strong>.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many developers believe threads are lightweight sub-entities created inside a process, that processes are rigid containers, and that &quot;Docker containers&quot; run on an internal hypervisor or microkernel.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>Misunderstanding Thread vs. Process Identity</strong>: Confusing PID with TGID. In the Linux kernel, there is no distinct &quot;thread&quot; struct. Both processes and threads are instances of <code>struct task_struct</code>. A thread is simply a task that shares its virtual address space (<code>CLONE_VM</code>) and file descriptor table (<code>CLONE_FILES</code>) with its parent.</li>
+<li><strong>The Container &quot;Virtual Machine&quot; Fallacy</strong>: Assuming containers provide hardware virtualization. A container is merely an ordinary Linux process executing directly on the host kernel, restricted by 8 kernel namespaces (view isolation) and cgroups (resource limits). A kernel panic inside a container panics the physical host.</li>
+<li><strong>The Unreaped Zombie Leak</strong>: Neglecting process termination cleanup. When a child process terminates, it transitions to <code>EXIT_ZOMBIE</code>. If the parent fails to call <code>wait4()</code>, the zombie retains its PID slot in the kernel PID table. Spawning millions of un-reaped processes exhausts the system PID limit (<code>/proc/sys/kernel/pid_max</code>), preventing any new process from spawning.</li>
+</ol>
+<h2 id="process-representation-task-struct">Process Representation: <code>task_struct</code></h2>
+<p>Every execution context in the kernel is represented by a <code>struct task_struct</code> defined in <code>&lt;linux/sched.h&gt;</code>:</p>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| struct task_struct (PCB - Process Control Block)                        |
+|   |-&gt; pid: Unique task ID (kernel-wide identifier)                      |
+|   |-&gt; tgid: Thread Group ID (User-space calls this &quot;PID&quot;)               |
+|   |-&gt; state: Process execution state (Running, Sleeping, Stopped)       |
+|   |-&gt; mm: struct mm_struct* (Memory maps, Page tables, CR3)             |
+|   |-&gt; files: struct files_struct* (Open file descriptor table)          |
+|   |-&gt; fs: struct fs_struct* (Current working directory, root directory) |
+|   |-&gt; signal: struct signal_struct* (Signal handlers and pending masks) |
+|   |-&gt; nsproxy: struct nsproxy* (Pointers to the 8 namespaces)           |
+|   +-&gt; cgroups: struct css_set* (Pointers to attached cgroups v2)        |
++-------------------------------------------------------------------------+
+</code></pre>
+<h3 id="pid-vs-tgid-mechanics">PID vs. TGID Mechanics</h3>
+<ul>
+<li><strong>Single-Threaded Process</strong>: <code>pid == tgid</code>. Userspace queries via <code>getpid()</code> return the <code>tgid</code>.</li>
+<li><strong>Multi-Threaded Process</strong>:
+<ul>
+<li>The initial thread has <code>pid == 1000</code> and <code>tgid == 1000</code>.</li>
+<li>Spawning a thread via <code>pthread_create()</code> creates a new task with <code>pid == 1001</code> and <code>tgid == 1000</code>.</li>
+<li>In userspace, <code>getpid()</code> returns <code>1000</code> for both threads, while <code>gettid()</code> returns <code>1000</code> and <code>1001</code>.</li>
+<li>Signals sent to PID <code>1000</code> target the entire thread group.</li>
+</ul>
+</li>
+</ul>
+<h2 id="process-lifecycle-and-states">Process Lifecycle and States</h2>
+<pre class="code"><code>                +-------------------+
+                |   Process Spawn   |
+                |   clone() / fork()|
+                +---------+---------+
+                          |
+                          v
+        +-----------------------------------+
+        |           TASK_RUNNING            | &lt;----+
+        |  (Executing on CPU or in runqueue)|      |
+        +-------+-------------------+-------+      |
+                |                   |              |
+     Waiting on |        Waiting on |              |
+     Interrupt  |        Disk/NFS   |              |
+                v                   v              |
+     +--------------------+ +--------------------+ |
+     | TASK_INTERRUPTIBLE | |TASK_UNINTERRUPTIBLE| | Event occurs
+     |  (Sleeps on socket | | (D-State: Hardware | | or signal
+     |   or timer; wakes  | |  I/O lock; ignores | | arrives
+     |   on signals)      | |  ALL signals)      | |
+     +----------+---------+ +----------+---------+ |
+                |                      |           |
+                +----------------------+-----------+
+                                |
+                          Process exits
+                                |
+                                v
+                     +--------------------+
+                     |    EXIT_ZOMBIE     |
+                     | (Retains exit code |
+                     |  until wait4())    |
+                     +----------+---------+
+                                |
+                         Parent reaps
+                                |
+                                v
+                     +--------------------+
+                     |     EXIT_DEAD      |
+                     | (task_struct freed)|
+                     +--------------------+
+</code></pre>
+<h3 id="key-execution-states">Key Execution States</h3>
+<ul>
+<li><code>TASK_RUNNING</code> (<code>R</code>): The task is either actively executing on a CPU core or sitting in the scheduler runqueue ready to execute.</li>
+<li><code>TASK_INTERRUPTIBLE</code> (<code>S</code>): The task is blocked waiting for an event (socket read, timer expiration, semaphore). It immediately wakes if a signal arrives.</li>
+<li><code>TASK_UNINTERRUPTIBLE</code> (<code>D</code>): The task is blocked in kernel space waiting directly on hardware I/O (disk read, page fault resolution, NFS lock). <strong>Crucial Invariant</strong>: D-state tasks ignore all signals, including <code>SIGKILL</code>. If hardware hangs, the task cannot be terminated without a host reboot.</li>
+<li><code>TASK_STOPPED</code> (<code>T</code>): The task was suspended by a job control signal (<code>SIGSTOP</code>, <code>SIGTSTP</code>, or debugger breakpoint via <code>ptrace</code>).</li>
+<li><code>EXIT_ZOMBIE</code> (<code>Z</code>): The task terminated via <code>exit()</code>, freed its address space and file descriptors, but retains its <code>task_struct</code> and PID slot so its parent can read its exit code via <code>waitpid()</code>.</li>
+</ul>
+<h2 id="process-creation-fork-execve-and-clone">Process Creation: <code>fork</code>, <code>execve</code>, and <code>clone</code></h2>
+<h3 id="clone-the-underlying-foundation"><code>clone()</code>: The Underlying Foundation</h3>
+<p>All process and thread creations route through <code>clone()</code> (or <code>clone3()</code>). Flags dictate what the new task shares with its parent:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Flag</th>
+<th style="text-align:left">Effect when SET (Thread behavior)</th>
+<th style="text-align:left">Effect when CLEARED (Process behavior)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>CLONE_VM</code></td>
+<td style="text-align:left">Shares virtual address space (<code>mm_struct</code>)</td>
+<td style="text-align:left">Allocates new page tables with Copy-on-Write</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>CLONE_FS</code></td>
+<td style="text-align:left">Shares root directory and CWD</td>
+<td style="text-align:left">Allocates separate <code>fs_struct</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>CLONE_FILES</code></td>
+<td style="text-align:left">Shares file descriptor table</td>
+<td style="text-align:left">Duplicates file descriptor table</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>CLONE_SIGHAND</code></td>
+<td style="text-align:left">Shares signal handlers</td>
+<td style="text-align:left">Duplicates signal table</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>CLONE_THREAD</code></td>
+<td style="text-align:left">Places task in parent's thread group (<code>tgid</code>)</td>
+<td style="text-align:left">Allocates new thread group (independent PID)</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="copy-on-write-cow">Copy-on-Write (CoW)</h3>
+<p>When <code>fork()</code> executes without <code>CLONE_VM</code>:</p>
+<ul>
+<li>The kernel does not copy physical memory pages.</li>
+<li>It duplicates the parent's page tables and marks all pages as <strong>Read-Only</strong>.</li>
+<li>When either parent or child attempts a write, the MMU raises a Page Fault (<code>#PF</code>).</li>
+<li>The kernel allocates a new physical frame, copies the 4KB contents of the faulted page, updates the faulting task's page table with Write permission, and resumes execution.</li>
+</ul>
+<h3 id="execve-binary-execution"><code>execve()</code>: Binary Execution</h3>
+<p><code>execve()</code> replaces the current process image with a new executable program:</p>
+<ol>
+<li>Opens the binary file and reads the ELF header.</li>
+<li>Checks permissions (<code>S_IXUSR</code>) and verifies format (<code>ELF</code> magic <code>\x7fELF</code> or <code>#!</code> script interpreter).</li>
+<li>Releases old address space (<code>mm_struct</code>), terminating all other threads in the group.</li>
+<li>Maps ELF segments (<code>PT_LOAD</code> for <code>.text</code>, <code>.data</code>, <code>.bss</code>) into fresh page tables.</li>
+<li>Maps the dynamic interpreter (<code>PT_INTERP</code>, e.g. <code>/lib64/ld-linux-x86-64.so.2</code>).</li>
+<li>Sets up user stack containing <code>argc</code>, <code>argv</code>, and <code>envp</code>.</li>
+<li>Sets instruction pointer (<code>%rip</code>) to the program entry point (<code>_start</code>).</li>
+</ol>
+<h2 id="the-8-linux-namespaces-container-primitives">The 8 Linux Namespaces (Container Primitives)</h2>
+<p>Namespaces partition global system resources into isolated views, so processes inside a namespace believe they possess dedicated resources.</p>
+<pre class="code"><code>                    +--------------------------------+
+                    | Host System (Root Namespaces)  |
+                    | Host PIDs, Root FS, eth0, Host |
+                    +---------------+----------------+
+                                    |
+                    unshare() or clone(CLONE_NEW*)
+                                    |
+                                    v
+     +--------------------------------------------------------------+
+     | Isolated Namespace Sandbox (Container View)                  |
+     |                                                              |
+     | 1. Mount (mnt)    : Isolated VFS mount table (/ restricted)   |
+     | 2. PID (pid)      : Virtual PID 1 inside, remapped on host   |
+     | 3. Network (net)  : Dedicated interfaces (veth0), routes, ipt |
+     | 4. IPC (ipc)      : Dedicated System V IPC &amp; POSIX msg queues|
+     | 5. UTS (uts)      : Independent hostname &amp; NIS domain name   |
+     | 6. User (user)    : Remaps container root (UID 0) to unpriv  |
+     | 7. Cgroup (cgroup): Virtualized view of /sys/fs/cgroup/      |
+     | 8. Time (time)    : Virtualized offsets for CLOCK_MONOTONIC  |
+     +--------------------------------------------------------------+
+</code></pre>
+<h3 id="namespace-inventory-and-system-calls">Namespace Inventory and System Calls</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Namespace</th>
+<th style="text-align:left">System Call Flag</th>
+<th style="text-align:left">Virtualized Resource</th>
+<th style="text-align:left">Use Case</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Mount</strong></td>
+<td style="text-align:left"><code>CLONE_NEWNS</code></td>
+<td style="text-align:left">Filesystem mount tree and mount points</td>
+<td style="text-align:left">Sandboxed root filesystem, <code>chroot</code>, container images.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>PID</strong></td>
+<td style="text-align:left"><code>CLONE_NEWPID</code></td>
+<td style="text-align:left">Process IDs (starts at virtual PID 1)</td>
+<td style="text-align:left">Process isolation; cannot inspect or signal host tasks.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Network</strong></td>
+<td style="text-align:left"><code>CLONE_NEWNET</code></td>
+<td style="text-align:left">Sockets, routing tables, firewall rules, loopback</td>
+<td style="text-align:left">Container networking, VPN sandboxing, <code>veth</code> pairs.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>IPC</strong></td>
+<td style="text-align:left"><code>CLONE_NEWIPC</code></td>
+<td style="text-align:left">System V message queues, semaphores, POSIX shm</td>
+<td style="text-align:left">Prevents cross-container shared memory eavesdropping.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>UTS</strong></td>
+<td style="text-align:left"><code>CLONE_NEWUTS</code></td>
+<td style="text-align:left">Hostname and NIS domain name</td>
+<td style="text-align:left">Independent container hostnames (<code>hostname container1</code>).</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>User</strong></td>
+<td style="text-align:left"><code>CLONE_NEWUSER</code></td>
+<td style="text-align:left">User and group IDs (UID/GID mappings)</td>
+<td style="text-align:left">Rootless containers: UID 0 in container maps to UID 1000 on host.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Cgroup</strong></td>
+<td style="text-align:left"><code>CLONE_NEWCGROUP</code></td>
+<td style="text-align:left">Cgroup directory root view</td>
+<td style="text-align:left">Hides host cgroup hierarchy from container inspection.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Time</strong></td>
+<td style="text-align:left"><code>CLONE_NEWTIME</code></td>
+<td style="text-align:left"><code>CLOCK_MONOTONIC</code> and <code>CLOCK_BOOTTIME</code></td>
+<td style="text-align:left">Simulating uptime/clock drift for testing without altering host.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="control-groups-cgroups-v2-architecture">Control Groups (Cgroups v2) Architecture</h2>
+<p>While Namespaces govern <strong>what a process can see</strong>, Cgroups govern <strong>how much resource a process can consume</strong>.</p>
+<h3 id="cgroups-v1-vs-cgroups-v2">Cgroups v1 vs. Cgroups v2</h3>
+<ul>
+<li><strong>Cgroups v1 (Legacy)</strong>: Multi-hierarchy model where each controller (cpu, memory, blkio) maintained an independent tree. Caused synchronization deadlocks and broken resource coordination between memory and I/O.</li>
+<li><strong>Cgroups v2 (Unified Hierarchy)</strong>: Single tree rooted at <code>/sys/fs/cgroup/</code>. A process belongs to exactly one cgroup node in the tree. Internal processes cannot be attached to intermediate non-leaf nodes (&quot;no internal processes&quot; rule).</li>
+</ul>
+<h3 id="core-cgroups-v2-controllers">Core Cgroups v2 Controllers</h3>
+<ul>
+<li><strong><code>cpu</code></strong>:
+<ul>
+<li><code>cpu.weight</code>: Relative proportional share (range 1–10000, default 100).</li>
+<li><code>cpu.max</code>: Hard quota in microseconds: <code>quota period</code> (e.g., <code>20000 100000</code> = max 20% of one core).</li>
+</ul>
+</li>
+<li><strong><code>memory</code></strong>:
+<ul>
+<li><code>memory.high</code>: Elastic limit triggering aggressive background reclamation and thread throttling.</li>
+<li><code>memory.max</code>: Hard limit triggering local cgroup OOM.</li>
+</ul>
+</li>
+<li><strong><code>io</code></strong>:
+<ul>
+<li><code>io.weight</code>: Proportional block device I/O share.</li>
+<li><code>io.max</code>: Hard I/O caps by device major:minor (<code>8:0 rbps=10485760</code> = 10 MB/s read limit).</li>
+</ul>
+</li>
+<li><strong><code>pids</code></strong>:
+<ul>
+<li><code>pids.max</code>: Hard cap on the number of tasks (<code>task_struct</code> instances) allowed. Defends against fork bombs.</li>
+</ul>
+</li>
+</ul>
+<h2 id="isolation-levels-compared">Isolation Levels compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Model</th>
+<th style="text-align:left">Creation Primitive</th>
+<th style="text-align:left">Isolation Boundary</th>
+<th style="text-align:left">Kernel Instance</th>
+<th style="text-align:left">Startup Overhead</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Thread</strong></td>
+<td style="text-align:left"><code>clone(CLONE_VM | ...)</code></td>
+<td style="text-align:left">None (shares memory)</td>
+<td style="text-align:left">Shared host kernel</td>
+<td style="text-align:left">Sub-microsecond</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Process</strong></td>
+<td style="text-align:left"><code>clone(SIGCHLD)</code></td>
+<td style="text-align:left">Memory isolation (MMU)</td>
+<td style="text-align:left">Shared host kernel</td>
+<td style="text-align:left">~50–200 microseconds</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Container</strong></td>
+<td style="text-align:left"><code>clone(CLONE_NEW* | ...)</code></td>
+<td style="text-align:left">Namespaces + Cgroups</td>
+<td style="text-align:left">Shared host kernel</td>
+<td style="text-align:left">~1–10 milliseconds</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Virtual Machine</strong></td>
+<td style="text-align:left">KVM (<code>ioctl(KVM_RUN)</code>)</td>
+<td style="text-align:left">Hardware CPU (VT-x/AMD-V)</td>
+<td style="text-align:left">Independent guest kernel</td>
+<td style="text-align:left">~2–10 seconds</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-pid-1-zombie-apocalypse-in-containers">The PID 1 Zombie Apocalypse in Containers</h3>
+<ul>
+<li><strong>Symptom</strong>: Memory leaks in containers over time, accompanied by hundreds of <code>&lt;defunct&gt;</code> zombie processes.</li>
+<li><strong>Cause</strong>: In Linux, PID 1 has the unique kernel duty of adopting orphaned child processes and calling <code>waitpid()</code> to clear their <code>task_struct</code>. If an application binary (e.g., Node.js or Python) runs directly as PID 1 inside a PID namespace without a proper init wrapper (<code>tini</code> or <code>dumb-init</code>), it fails to reap adopted zombies, leaking kernel memory and PID slots.</li>
+</ul>
+<h3 id="unkillable-d-state-process">Unkillable D-State Process</h3>
+<ul>
+<li><strong>Symptom</strong>: <code>kill -9 &lt;pid&gt;</code> fails to terminate a process; <code>ps aux</code> shows state <code>D</code>.</li>
+<li><strong>Cause</strong>: The process executed a system call that sleeps in <code>TASK_UNINTERRUPTIBLE</code> waiting for an unresponsive block device or frozen NFS server. In this state, the kernel does not process pending signals until the hardware I/O driver returns.</li>
+<li><strong>Fix</strong>: Fix or unmount the underlying storage hardware. If hardware cannot be recovered, a host reboot is mandatory.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/linux/linux-foundations/" class="wikilink">Linux foundations</a></li>
+<li><a href="/docs/nix/linux/memory-management/" class="wikilink">Memory management</a></li>
+<li><a href="/docs/nix/linux/ipc-and-event-systems/" class="wikilink">IPC and event systems</a></li>
+<li><a href="/docs/nix/linux/boot-init-and-systemd/" class="wikilink">Boot, init and systemd</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/d-bus/">D-Bus</a><p>The message bus that connects system daemons, compositors and desktop applications on Linux.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/dynamic-linking-and-the-stat-storm/">Dynamic linking and the stat storm</a><p>Why a store-based system makes the dynamic linker slow, and how RUNPATH changes library lookup.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/packaging/elf-binaries-and-patchelf/">ELF binaries and patchelf</a><p>How ELF binaries find their linker and libraries, and how patchelf makes foreign binaries run on NixOS.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/desktop/linux-graphics-stack-drm-and-kms/">Linux graphics stack, DRM and KMS</a><p>How the kernel's DRM and KMS subsystems separate rendering from scanout and talk to the display.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/boot-init-and-systemd/">Boot, init and systemd</a><p>The path from firmware to a running system, and how systemd builds the service graph.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/packaging/elf-binaries-and-patchelf/">ELF binaries and patchelf</a><p>How ELF binaries find their linker and libraries, and how patchelf makes foreign binaries run on NixOS.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/ipc-and-event-systems/">IPC and event systems</a><p>The kernel mechanisms processes use to exchange data and wait for events, from pipes to epoll.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/linux-foundations/">Linux foundations</a><p>What a Linux distribution is made of, with the distribution-specific conventions stripped away.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/memory-management/">Memory management</a><p>How the kernel and MMU virtualise memory, with paging, page faults and the page cache.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/netfilter-iptables-and-nftables/">Netfilter, iptables and nftables</a><p>How the kernel hooks, tables and chains filter, route and rewrite packets.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#process-representation-task-struct">Process Representation: task_struct</a></li><li class="l3"><a href="#pid-vs-tgid-mechanics">PID vs. TGID Mechanics</a></li><li class="l2"><a href="#process-lifecycle-and-states">Process Lifecycle and States</a></li><li class="l3"><a href="#key-execution-states">Key Execution States</a></li><li class="l2"><a href="#process-creation-fork-execve-and-clone">Process Creation: fork, execve, and clone</a></li><li class="l3"><a href="#clone-the-underlying-foundation">clone(): The Underlying Foundation</a></li><li class="l3"><a href="#copy-on-write-cow">Copy-on-Write (CoW)</a></li><li class="l3"><a href="#execve-binary-execution">execve(): Binary Execution</a></li><li class="l2"><a href="#the-8-linux-namespaces-container-primitives">The 8 Linux Namespaces (Container Primitives)</a></li><li class="l3"><a href="#namespace-inventory-and-system-calls">Namespace Inventory and System Calls</a></li><li class="l2"><a href="#control-groups-cgroups-v2-architecture">Control Groups (Cgroups v2) Architecture</a></li><li class="l3"><a href="#cgroups-v1-vs-cgroups-v2">Cgroups v1 vs. Cgroups v2</a></li><li class="l3"><a href="#core-cgroups-v2-controllers">Core Cgroups v2 Controllers</a></li><li class="l2"><a href="#isolation-levels-compared">Isolation Levels compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-pid-1-zombie-apocalypse-in-containers">The PID 1 Zombie Apocalypse in Containers</a></li><li class="l3"><a href="#unkillable-d-state-process">Unkillable D-State Process</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

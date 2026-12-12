@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Routing, gateways and MTU · garden</title>
+<meta name="description" content="How routers pick paths, what a default gateway does, and how path MTU discovery works and fails.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/routing/routing-gateways-and-mtu/">
+<meta property="og:title" content="Routing, gateways and MTU">
+<meta property="og:description" content="How routers pick paths, what a default gateway does, and how path MTU discovery works and fails.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/routing/routing-gateways-and-mtu/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><a href="/docs/networking/routing/">Routing and NAT</a><i>/</i><span>Routing, gateways and MTU</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>8 min read</span></div><h1>Routing, gateways and MTU</h1><p class="lede">How routers pick paths, what a default gateway does, and how path MTU discovery works and fails.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/networking/">networking</a><a href="/tags/routing/">routing</a><a href="/tags/gateways/">gateways</a><a href="/tags/icmp/">icmp</a><a href="/tags/traceroute/">traceroute</a><a href="/tags/mtu/">mtu</a><a href="/tags/pmtud/">pmtud</a><a href="/tags/fragmentation/">fragmentation</a><a href="/tags/bgp/">bgp</a></span></div></header>
+<div class="prose"><p>Routing is the process of selecting paths across multiple interconnected networks to deliver Layer 3 IP packets from a source to a destination. While Ethernet frames are destroyed and rewritten at every physical hop, IP packets preserve end-to-end logical addressing across the global Internet. Control protocols like <strong>ICMP</strong> and algorithms like <strong>Path MTU Discovery (PMTUD)</strong> provide the diagnostic and structural feedback required to keep traffic moving across heterogeneous physical media.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many developers imagine a packet travels from their laptop directly to Google's server in a single physical leap, with routers acting merely as simple &quot;signal boosters&quot;.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>The Broken PMTUD Black Hole</strong>: A security-conscious sysadmin configures a firewall to block all incoming ICMP traffic (&quot;to prevent ping attacks&quot;). When remote clients attempt to download large HTTPS payloads (which use full 1500-byte packets) through a VPN tunnel with an MTU of 1420 bytes, the intermediate router drops the packets and emits an ICMP &quot;Fragmentation Needed&quot; error. Because the sysadmin blocked ICMP, the sender never receives the error, retransmits continuously, and the web page hangs forever after the initial handshake.</li>
+<li><strong>Missing Default Gateway Routing Failure</strong>: A newly provisioned server has an IP (<code>10.0.0.50/24</code>) and can ping other servers on <code>10.0.0.0/24</code>, but cannot reach the Internet (<code>8.8.8.8</code>). Pinging emits: <code>connect: Network is unreachable</code>. The administrator configured an IP address, but forgot to define a default route (<code>0.0.0.0/0 via 10.0.0.1</code>).</li>
+<li><strong>Routing Loops and Bandwidth Exhaustion</strong>: Two adjacent routers have conflicting static routes: Router A routes <code>10.5.0.0/16</code> to Router B, while Router B routes <code>10.5.0.0/16</code> back to Router A. A packet sent to a non-existent host in that subnet bounces back and forth millions of times, consuming 100% of the serial interface bandwidth until its TTL reaches zero.</li>
+</ol>
+<h2 id="kernel-routing-architecture-and-longest-prefix-matching">Kernel Routing Architecture and Longest Prefix Matching</h2>
+<p>When a Linux host or enterprise router receives or generates an IP packet, it consults its <strong>Kernel Routing Table</strong> to determine the next hop.</p>
+<pre class="code"><code>Destination IP: 192.168.1.150
+            │
+            v
+Routing Table Match Evaluation (Longest Prefix Match):
+  Route 1: 0.0.0.0/0       via 192.168.1.1   (Prefix length: /0)
+  Route 2: 192.168.0.0/16  via 10.0.0.1      (Prefix length: /16)
+  Route 3: 192.168.1.0/24  dev eth0          (Prefix length: /24)  &lt;── LONGEST MATCH WINS!
+  Route 4: 192.168.1.150/32 dev eth1         (Prefix length: /32)  &lt;── WOULD WIN IF PRESENT
+</code></pre>
+<h3 id="the-longest-prefix-match-lpm-rule">The Longest Prefix Match (LPM) Rule</h3>
+<p>If multiple routes in the routing table encompass the target destination IP, <strong>the route with the longest prefix length (most specific netmask) unconditionally takes precedence.</strong></p>
+<ul>
+<li>A host route (<code>/32</code>) wins over a subnet route (<code>/24</code>).</li>
+<li>A subnet route (<code>/24</code>) wins over a supernet route (<code>/16</code>).</li>
+<li>The <strong>Default Route (<code>0.0.0.0/0</code> in IPv4, <code>::/0</code> in IPv6)</strong> has a prefix length of zero. It matches <em>all</em> possible destinations, but only acts as the fallback when no more specific route matches.</li>
+</ul>
+<h2 id="end-to-end-packet-traversal-walkthrough">End-to-End Packet Traversal Walkthrough</h2>
+<p>To understand how Layer 2 and Layer 3 interact, consider a workstation (<code>192.168.1.50</code>) sending an HTTP packet to a web server (<code>142.250.190.46</code> - Google) across intermediate routers:</p>
+<pre class="code"><code>[ Workstation ]              [ Default Gateway Router ]                [ ISP Core Router ]             [ Web Server ]
+192.168.1.50                 192.168.1.1 / 203.0.113.5                 198.51.100.1                    142.250.190.46
+MAC: AA:AA:AA                MAC: BB:BB:BB / CC:CC:CC                  MAC: DD:DD:DD                   MAC: EE:EE:EE
+      │                                    │                                 │                               │
+      │ ──[ Frame 1 ]────────────────────&gt; │                                 │                               │
+      │   Src MAC: AA:AA:AA                │                                 │                               │
+      │   Dst MAC: BB:BB:BB (Gateway)      │                                 │                               │
+      │   Src IP : 192.168.1.50            │                                 │                               │
+      │   Dst IP : 142.250.190.46          │                                 │                               │
+      │                                    │ ──[ Frame 2 ]─────────────────&gt; │                               │
+      │                                    │   Src MAC: CC:CC:CC             │                               │
+      │                                    │   Dst MAC: DD:DD:DD             │                               │
+      │                                    │   Src IP : 203.0.113.5 (NAT)    │                               │
+      │                                    │   Dst IP : 142.250.190.46       │ ──[ Frame 3 ]───────────────&gt; │
+      │                                    │                                 │   Src MAC: DD:DD:DD           │
+      │                                    │                                 │   Dst MAC: EE:EE:EE (Server)  │
+      │                                    │                                 │   Src IP : 203.0.113.5        │
+      │                                    │                                 │   Dst IP : 142.250.190.46     │
+</code></pre>
+<h3 id="the-invariable-laws-of-packet-traversal">The Invariable Laws of Packet Traversal:</h3>
+<ol>
+<li><strong>Logical IP Addresses are End-to-End</strong>: The Destination IP remains <code>142.250.190.46</code> from the moment the packet leaves the laptop until it reaches Google (Source IP only changes if traversing NAT).</li>
+<li><strong>Physical MAC Addresses are Hop-by-Hop</strong>: The frame headers are stripped, recalculated, and rewritten at <strong>every single router boundary</strong>.</li>
+<li><strong>The TTL Decrement Invariant</strong>: Every router decrements the 8-bit <strong>Time-To-Live (TTL)</strong> field by 1. If TTL reaches 0, the router discards the packet and transmits an ICMP Time Exceeded message back to the sender, eliminating infinite forwarding loops.</li>
+</ol>
+<h2 id="internet-control-message-protocol-icmp-and-traceroute">Internet Control Message Protocol (ICMP) and Traceroute</h2>
+<p>ICMP (RFC 792 for IPv4, RFC 4443 for IPv6) is the Layer 3 control and error reporting protocol of the IP suite.</p>
+<h3 id="key-icmp-message-types">Key ICMP Message Types:</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:center">Type</th>
+<th style="text-align:center">Code</th>
+<th style="text-align:left">Name</th>
+<th style="text-align:left">Operational Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:center"><strong>0</strong></td>
+<td style="text-align:center">0</td>
+<td style="text-align:left">Echo Reply</td>
+<td style="text-align:left">Response to <code>ping</code> request</td>
+</tr>
+<tr>
+<td style="text-align:center"><strong>8</strong></td>
+<td style="text-align:center">0</td>
+<td style="text-align:left">Echo Request</td>
+<td style="text-align:left">Transmitted by <code>ping</code> to test Layer 3 reachability</td>
+</tr>
+<tr>
+<td style="text-align:center"><strong>3</strong></td>
+<td style="text-align:center">0</td>
+<td style="text-align:left">Net Unreachable</td>
+<td style="text-align:left">Router has no route to destination network</td>
+</tr>
+<tr>
+<td style="text-align:center"><strong>3</strong></td>
+<td style="text-align:center">1</td>
+<td style="text-align:left">Host Unreachable</td>
+<td style="text-align:left">Last-hop router received no ARP reply from target</td>
+</tr>
+<tr>
+<td style="text-align:center"><strong>3</strong></td>
+<td style="text-align:center">3</td>
+<td style="text-align:left">Port Unreachable</td>
+<td style="text-align:left">Host received packet, but no socket was listening on that port</td>
+</tr>
+<tr>
+<td style="text-align:center"><strong>3</strong></td>
+<td style="text-align:center">4</td>
+<td style="text-align:left">Fragmentation Needed</td>
+<td style="text-align:left">Packet exceeds MTU, but Don't Fragment (DF) bit is set (<strong>PMTUD</strong>)</td>
+</tr>
+<tr>
+<td style="text-align:center"><strong>11</strong></td>
+<td style="text-align:center">0</td>
+<td style="text-align:left">Time Exceeded</td>
+<td style="text-align:left">TTL decremented to 0 in transit (<strong>Traceroute</strong>)</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="the-mechanics-of-traceroute">The Mechanics of <code>traceroute</code>:</h3>
+<p>Traceroute maps the exact Layer 3 router hops between a client and a target host by intentionally manipulating the IPv4 TTL field:</p>
+<pre class="code"><code>Traceroute Execution:
+  Probe 1: Sends packet with TTL = 1 ──&gt; [ Hop 1 Router ] (TTL drops to 0! Drops packet)
+                                            │
+                                            └── ICMP Type 11 (Time Exceeded) sent to Client!
+                                                (Client logs Hop 1 IP and Round-Trip Time)
+
+  Probe 2: Sends packet with TTL = 2 ──&gt; [ Hop 1 ] (TTL=1) ──&gt; [ Hop 2 Router ] (TTL drops to 0!)
+                                                                    │
+                                                                    └── ICMP Type 11 sent to Client!
+
+  Probe N: Sends packet with TTL = N ──&gt; Traverses N-1 hops ──&gt; [ Target Host ]
+                                                                    │
+                                                                    └── Responds with ICMP Echo Reply
+                                                                        or Port Unreachable (Traceroute halts)
+</code></pre>
+<h2 id="maximum-transmission-unit-mtu-fragmentation-and-pmtud">Maximum Transmission Unit (MTU), Fragmentation, and PMTUD</h2>
+<p>The <strong>Maximum Transmission Unit (MTU)</strong> defines the largest Layer 3 packet that a physical medium can transmit without fragmentation. Standard Ethernet enforces an MTU of <strong>1500 bytes</strong>.</p>
+<h3 id="why-ip-fragmentation-is-dangerous">Why IP Fragmentation is Dangerous:</h3>
+<p>If an IPv4 packet of 1500 bytes enters a router whose outbound interface has an MTU of 1400 bytes:</p>
+<ul>
+<li>If the <strong>Don't Fragment (DF)</strong> flag in the IP header is <code>0</code>: The router fragments the packet into two smaller packets.</li>
+<li><strong>The Penalty</strong>:
+<ol>
+<li>High CPU overhead on intermediate routers.</li>
+<li>If <em>any single fragment</em> is lost in transit due to noise, the entire original 1500-byte packet is discarded; the transport layer must retransmit the whole payload.</li>
+<li>Firewalls struggle to inspect Layer 4 port numbers, which only exist in the first fragment.</li>
+</ol>
+</li>
+</ul>
+<h3 id="path-mtu-discovery-pmtud-rfc-1191">Path MTU Discovery (PMTUD - RFC 1191):</h3>
+<p>To eliminate fragmentation, modern operating systems enable PMTUD:</p>
+<ol>
+<li>Senders set the <strong>DF (Don't Fragment) bit = 1</strong> on all outbound IPv4 packets.</li>
+<li>If an intermediate router cannot forward a 1500-byte packet onto a smaller link (e.g. PPPoE or WireGuard MTU 1420), it drops the packet.</li>
+<li>The router transmits an <strong>ICMP Type 3, Code 4</strong> message back to the sender, specifying: <code>&quot;Fragmentation needed, but DF set. Next-hop MTU is 1420&quot;</code>.</li>
+<li>The sender's kernel updates its internal routing table cache, automatically shrinking its <strong>Maximum Segment Size (MSS)</strong> for that destination.</li>
+</ol>
+<p><strong>The IPv6 Revolution</strong>: IPv6 eliminates router fragmentation entirely. Routers are forbidden from fragmenting packets. If a packet exceeds link MTU, it is dropped, and an ICMPv6 &quot;Packet Too Big&quot; error is returned to the source host.</p>
+<h2 id="static-vs-dynamic-routing-compared">Static vs. Dynamic Routing compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Feature</th>
+<th style="text-align:left">Static Routing</th>
+<th style="text-align:left">Dynamic Routing (BGP / OSPF)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Configuration</strong></td>
+<td style="text-align:left">Manually entered by administrator</td>
+<td style="text-align:left">Automated routing daemon exchanges</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Scalability</strong></td>
+<td style="text-align:left">Small LANs / Edge Gateways (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>&lt;</mo><mn>10</mn></mrow><annotation encoding="application/x-tex">&lt;10</annotation></semantics></math></span> routes)</td>
+<td style="text-align:left">Internet scale (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>&gt;</mo><mn>900</mn><mo separator="true">,</mo><mn>000</mn></mrow><annotation encoding="application/x-tex">&gt;900,000</annotation></semantics></math></span> global routes)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Failover Agility</strong></td>
+<td style="text-align:left">None (Dead link stays in table)</td>
+<td style="text-align:left">Instant rerouting around failed links</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Resource Overhead</strong></td>
+<td style="text-align:left">Zero CPU/memory overhead</td>
+<td style="text-align:left">High CPU and RAM (routing state tables)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Security Risk</strong></td>
+<td style="text-align:left">Minimal (Immutable tables)</td>
+<td style="text-align:left">Route hijacking, BGP misconfigurations</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-asymmetric-routing-state-drop">The Asymmetric Routing State Drop</h3>
+<ul>
+<li><strong>Symptom</strong>: Host A can establish an SSH connection to Host B, but transferring data freezes, or connection attempts fail intermittently.</li>
+<li><strong>Cause</strong>: Traffic from A to B flows through Firewall 1. Return traffic from B to A flows through Router 2, bypassing Firewall 1. Because Firewall 1 is <strong>stateful</strong>, it tracks TCP handshake sequences. When it sees out-of-order packets or misses return ACKs, it drops the session.</li>
+<li><strong>Fix</strong>: Enforce symmetric routing paths, or configure firewall rules to treat asymmetric flows as stateless on internal transit subnets.</li>
+</ul>
+<h3 id="pinging-works-but-tcp-connection-fails">Pinging Works, but TCP Connection Fails</h3>
+<ul>
+<li><strong>Symptom</strong>: <code>ping 192.168.1.10</code> succeeds with 0% packet loss, but <code>curl http://192.168.1.10:80</code> fails with <code>Connection refused</code> or <code>Connection timed out</code>.</li>
+<li><strong>Cause</strong>: ICMP Echo operates at Layer 3 (Network Layer). The success of a ping proves that the IP route, link layer, and physical cable are functional. It tells you <strong>nothing</strong> about Layer 4 or Layer 7: the web server process might be stopped, bound to the wrong socket, or blocked by a TCP firewall rule.</li>
+<li><strong>Rule</strong>: Never use <code>ping</code> as definitive proof of application service health. Always test with a Layer 4 tool (<code>nc -zv</code> or <code>curl</code>).</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><a href="/docs/networking/foundations/protocol-stacks-and-the-osi-model/" class="wikilink">Protocol stacks and the OSI model</a></li>
+<li><a href="/docs/networking/foundations/ethernet-switching-and-arp/" class="wikilink">Ethernet, switching and ARP</a></li>
+<li><a href="/docs/networking/addressing/subnetting-cidr-and-vlsm/" class="wikilink">Subnetting, CIDR and VLSM</a></li>
+<li><a href="/docs/networking/routing/nat-pat-and-cgnat/" class="wikilink">NAT, PAT and CGNAT</a></li>
+<li><a href="/docs/networking/transport/tcp/" class="wikilink">TCP</a></li>
+<li><a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/" class="wikilink">Firewalls and stateful filtering</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-hierarchy-and-records/">DNS hierarchy and records</a><p>How the global DNS database is organised into zones, which servers answer for them and what each record type does.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-resolution-caching-and-security/">DNS resolution, caching and security</a><p>How a lookup is resolved step by step, where it is cached, and how DNS is attacked and protected.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/ip-privacy-geolocation-and-ddos/">IP privacy, geolocation and DDoS</a><p>What a public IP address does and does not reveal, and how denial-of-service attacks work.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/addressing/ipv4-and-ipv6-addressing/">IPv4 and IPv6 addressing</a><p>How IPv4 and IPv6 addresses are structured, assigned and shared, and why IPv4 ran out.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/troubleshooting/common-networking-myths/">Common networking myths</a><p>Popular beliefs about networking that are wrong, and what is true instead.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-hierarchy-and-records/">DNS hierarchy and records</a><p>How the global DNS database is organised into zones, which servers answer for them and what each record type does.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-resolution-caching-and-security/">DNS resolution, caching and security</a><p>How a lookup is resolved step by step, where it is cached, and how DNS is attacked and protected.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/addressing/ipv4-and-ipv6-addressing/">IPv4 and IPv6 addressing</a><p>How IPv4 and IPv6 addresses are structured, assigned and shared, and why IPv4 ran out.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/routing/nat-pat-and-cgnat/">NAT, PAT and CGNAT</a><p>How address translation lets many devices share one public address, and why it makes peer-to-peer connections hard.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/foundations/network-hardware-and-vlans/">Network hardware and VLANs</a><p>The five devices inside a home router, how switches work, and how VLANs separate traffic.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/foundations/protocol-stacks-and-the-osi-model/">Protocol stacks and the OSI model</a><p>How layered protocols wrap data as it moves down and up the stack.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/addressing/subnetting-cidr-and-vlsm/">Subnetting, CIDR and VLSM</a><p>How to split an address block into subnets, with the binary arithmetic and worked calculations.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/troubleshooting/systematic-network-troubleshooting/">Systematic network troubleshooting</a><p>A layer-by-layer method for finding why connectivity or latency fails, instead of restarting things at random.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/transport/tcp/">TCP</a><p>The handshake, sequence numbers, flow control and congestion control that make TCP a reliable byte stream.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/crypto-and-access/vpns-wireguard-and-tailscale/">VPNs, WireGuard and Tailscale</a><p>How VPNs and encrypted meshes connect machines across untrusted networks, with WireGuard and Tailscale as examples.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#kernel-routing-architecture-and-longest-prefix-matching">Kernel Routing Architecture and Longest Prefix Matching</a></li><li class="l3"><a href="#the-longest-prefix-match-lpm-rule">The Longest Prefix Match (LPM) Rule</a></li><li class="l2"><a href="#end-to-end-packet-traversal-walkthrough">End-to-End Packet Traversal Walkthrough</a></li><li class="l3"><a href="#the-invariable-laws-of-packet-traversal">The Invariable Laws of Packet Traversal:</a></li><li class="l2"><a href="#internet-control-message-protocol-icmp-and-traceroute">Internet Control Message Protocol (ICMP) and Traceroute</a></li><li class="l3"><a href="#key-icmp-message-types">Key ICMP Message Types:</a></li><li class="l3"><a href="#the-mechanics-of-traceroute">The Mechanics of traceroute:</a></li><li class="l2"><a href="#maximum-transmission-unit-mtu-fragmentation-and-pmtud">Maximum Transmission Unit (MTU), Fragmentation, and PMTUD</a></li><li class="l3"><a href="#why-ip-fragmentation-is-dangerous">Why IP Fragmentation is Dangerous:</a></li><li class="l3"><a href="#path-mtu-discovery-pmtud-rfc-1191">Path MTU Discovery (PMTUD - RFC 1191):</a></li><li class="l2"><a href="#static-vs-dynamic-routing-compared">Static vs. Dynamic Routing compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-asymmetric-routing-state-drop">The Asymmetric Routing State Drop</a></li><li class="l3"><a href="#pinging-works-but-tcp-connection-fails">Pinging Works, but TCP Connection Fails</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

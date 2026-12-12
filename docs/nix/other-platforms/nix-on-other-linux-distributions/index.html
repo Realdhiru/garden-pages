@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nix on other Linux distributions · garden</title>
+<meta name="description" content="Using Nix as a package manager next to apt, dnf or pacman.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/other-platforms/nix-on-other-linux-distributions/">
+<meta property="og:title" content="Nix on other Linux distributions">
+<meta property="og:description" content="Using Nix as a package manager next to apt, dnf or pacman.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/other-platforms/nix-on-other-linux-distributions/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/other-platforms/">Nix on other platforms</a><i>/</i><span>Nix on other Linux distributions</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>6 min read</span></div><h1>Nix on other Linux distributions</h1><p class="lede">Using Nix as a package manager next to apt, dnf or pacman.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/nix/">nix</a><a href="/tags/standalone/">standalone</a><a href="/tags/multi-user/">multi-user</a><a href="/tags/linux-distros/">linux-distros</a><a href="/tags/debian/">debian</a><a href="/tags/arch/">arch</a><a href="/tags/fedora/">fedora</a><a href="/tags/systemd/">systemd</a><a href="/tags/nix-daemon/">nix-daemon</a><a href="/tags/nix-ld/">nix-ld</a></span></div></header>
+<div class="prose"><p>Nix was originally designed not as an operating system, but as a standalone package manager capable of running alongside traditional package management tools (<code>apt</code>, <code>dnf</code>, <code>pacman</code>) on any existing Linux distribution. In a standalone deployment, Nix operates as a guest subsystem, sharing the host Linux kernel while strictly isolating its packages inside <code>/nix/store/</code>.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Developers often assume installing Nix on Ubuntu or Fedora is like installing <code>brew</code> or <code>pyenv</code>: just a user-level binary manager that appends a directory to <code>$PATH</code>.</p>
+<h3 id="failure-modes-on-foreign-distributions">Failure Modes on Foreign Distributions</h3>
+<ol>
+<li><strong>The Single-User Privilege Escalation Trap</strong>: Installing Nix in &quot;single-user mode&quot; where <code>/nix/store</code> is owned directly by the user account (e.g. <code>chown -R user /nix</code>). Any compromised local process can modify installed shared libraries in <code>/nix/store</code>, corrupting all environments and enabling local privilege escalation if any binary is executed with elevated capabilities.</li>
+<li><strong>The Host Glibc Locale Collision</strong>: Launching a Nix-packaged program on an Ubuntu host triggers continuous runtime warnings: <code>locale::facet::_S_create_c_locale name not valid</code> or fallback to ASCII. This occurs because the Nix-compiled binary links against Nix's Glibc, which attempts to read the host's <code>/usr/lib/locale/locale-archive</code>. Because Glibc locale archive formats are tightly coupled to specific minor Glibc versions, the version mismatch corrupts locale parsing.</li>
+<li><strong>The Unpatched Binary Execution Failure</strong>: Downloading a standard Linux binary (e.g. VS Code, Node.js, or an internal enterprise tool) on a foreign distro and running it inside a Nix development environment. If the binary hardcodes <code>/lib64/ld-linux-x86-64.so.2</code> and links host libraries, it may fail to find Nix libraries, or conversely, a Nix-built binary copied to another developer's machine fails with <code>No such file or directory</code> because the target host lacks <code>/nix/store/</code>.</li>
+</ol>
+<h2 id="multi-user-architecture-and-daemon-mechanics">Multi-User Architecture and Daemon Mechanics</h2>
+<p>The standard, secure installation on any Linux distribution is the <strong>Multi-User Daemon Model</strong>.</p>
+<pre class="code"><code>Host OS Userspace (Debian / Fedora / Arch)
+  User Session (Alice, UID 1000)
+    │
+    ├── nix build / nix-shell
+    │     │
+    │     v (Unix Domain Socket RPC)
+    │   /nix/var/nix/daemon-socket/socket
+    │     │
+    v     v
+  Nix Daemon (PID owned by Root)
+    │ (Spawns isolated sandbox builds under dedicated UIDs)
+    ├── nixbld1 (UID 30001) ──&gt; Compiles derivation in private namespace
+    ├── nixbld2 (UID 30002) ──&gt; Private mount, IPC, UTS namespaces
+    │
+    v
+  /nix/store/ (Owned strictly by root:nixbld, Mode 0775)
+</code></pre>
+<h3 id="the-build-users-group-nixbld">The Build Users Group (<code>nixbld</code>)</h3>
+<p>To guarantee build isolation and prevent builds from tampering with the store or other user processes:</p>
+<ul>
+<li>The installer creates a dedicated system group <code>nixbld</code>.</li>
+<li>It provisions 32 unprivileged worker accounts (<code>nixbld1</code> through <code>nixbld32</code>).</li>
+<li>When a user requests a build, the root daemon delegates the compilation step to an idle <code>nixbldN</code> user within isolated Linux namespaces (mount, network, IPC, and UTS).</li>
+</ul>
+<h3 id="socket-activation-via-systemd">Socket Activation via Systemd</h3>
+<p>The Nix daemon communicates over a Unix domain socket located at:
+<code>/nix/var/nix/daemon-socket/socket</code></p>
+<p>On systemd-managed distributions, socket activation is managed by two units:</p>
+<ul>
+<li><code>nix-daemon.socket</code>: Listens on the domain socket and buffers client requests.</li>
+<li><code>nix-daemon.service</code>: Spawns the <code>/nix/var/nix/profiles/default/bin/nix-daemon</code> process on-demand.</li>
+</ul>
+<h3 id="shell-profile-initialization">Shell Profile Initialization</h3>
+<p>Standalone Nix configures environment variables via shell profile scripts in <code>/etc/profile.d/nix.sh</code> (or <code>nix-daemon.sh</code>):</p>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Sets up per-user profile paths</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">export</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> NIX_PROFILES</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"/nix/var/nix/profiles/default </span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">$HOME</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">/.nix-profile"</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">export</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> PATH</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">$HOME</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">/.nix-profile/bin:/nix/var/nix/profiles/default/bin:</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">$PATH</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">export</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> NIX_SSL_CERT_FILE</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"/etc/ssl/certs/ca-certificates.crt"</span></span>
+<span class="line"></span></code></pre><h2 id="host-toolchain-isolation-and-foreign-binary-execution">Host Toolchain Isolation and Foreign Binary Execution</h2>
+<h3 id="how-nix-prevents-host-library-contamination">How Nix Prevents Host Library Contamination</h3>
+<p>On a foreign distribution, standard compilers default to searching <code>/usr/include</code> and <code>/usr/lib</code>. If Nix picked up host headers during builds, package reproducibility across different Linux distributions would collapse.</p>
+<p>Nix solves this through <strong>Wrapper Derivations</strong> (<code>cc-wrapper</code> and <code>ld-wrapper</code>):</p>
+<ol>
+<li>When a derivation compiles C/C++ code, the <code>gcc</code> command in <code>PATH</code> is not the raw compiler binary, but a shell wrapper generated by Nix.</li>
+<li>The wrapper explicitly scrubs host search flags: it strips any occurrences of <code>-I/usr/include</code> or <code>-L/usr/lib</code>.</li>
+<li>It passes <code>-nostdinc</code> and <code>-nostdlib</code> to the compiler, passing only the explicit <code>-isystem</code> and <code>-B</code> flags pointing to the exact Nix store paths declared in <code>buildInputs</code>.</li>
+</ol>
+<h3 id="running-unpatched-binaries-on-foreign-systems-nix-ld">Running Unpatched Binaries on Foreign Systems: <code>nix-ld</code></h3>
+<p>On foreign distributions, developers frequently encounter external binaries (pre-built proprietary tools, language package manager downloads like <code>pip</code> wheels or <code>npm</code> prebuilds) that fail because they expect dynamic linkers or libraries in host paths.</p>
+<p><strong>The Solution (<code>nix-ld</code>)</strong>:</p>
+<ul>
+<li>Installs a shim dynamic linker that intercepts ELF execution.</li>
+<li>Reads environment variable <code>NIX_LD_LIBRARY_PATH</code>.</li>
+<li>Dynamically locates and loads required shared libraries from <code>/nix/store/</code> without requiring developers to manually execute <code>patchelf</code> on every external binary.</li>
+</ul>
+<h2 id="unprivileged-fallback-options-nix-portable-and-proot">Unprivileged Fallback Options: <code>nix-portable</code> and PRoot</h2>
+<p>In restricted environments where the user lacks root privileges (e.g. University HPC clusters, corporate enterprise servers), running the official multi-user installer is prohibited.</p>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| Unprivileged Nix Deployment Strategies                                  |
+|                                                                         |
+| 1. User Namespaces (unshare) : Bind-mounts ~/store to /nix/store        |
+| 2. PRoot                     : Intercepts execve/open syscalls via ptrace|
+| 3. nix-portable              : Single self-contained static executable   |
++-------------------------------------------------------------------------+
+</code></pre>
+<ul>
+<li><strong><code>nix-portable</code></strong>: A standalone binary bundling static Nix with PRoot/bwrap.</li>
+<li>When executed, it creates a virtual root environment using <code>bwrap</code> (if user namespaces are enabled) or <code>ptrace</code> (PRoot), virtually mapping a directory in <code>$HOME/.nix</code> to <code>/nix/store</code>.</li>
+<li><strong>Performance Tradeoff</strong>: PRoot introduces a 15–30% system call overhead due to <code>ptrace</code> interception on every filesystem operation, making it suitable for development shells but inefficient for large compilation passes.</li>
+</ul>
+<h2 id="deployment-topologies-compared">Deployment Topologies compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Dimension</th>
+<th style="text-align:left">NixOS</th>
+<th style="text-align:left">Standalone Multi-User</th>
+<th style="text-align:left">Standalone Single-User</th>
+<th style="text-align:left"><code>nix-portable</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Host Operating System</strong></td>
+<td style="text-align:left">None (Nix is PID 1)</td>
+<td style="text-align:left">Ubuntu, Debian, Arch, Fedora</td>
+<td style="text-align:left">Ubuntu, Debian, Arch, Fedora</td>
+<td style="text-align:left">Any Linux (Non-root)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Store Ownership</strong></td>
+<td style="text-align:left"><code>root:nixbld</code></td>
+<td style="text-align:left"><code>root:nixbld</code></td>
+<td style="text-align:left">Single user account</td>
+<td style="text-align:left">Virtual (In <code>$HOME</code>)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Daemon Architecture</strong></td>
+<td style="text-align:left">Native systemd service</td>
+<td style="text-align:left">Native systemd service</td>
+<td style="text-align:left">No daemon (Direct disk write)</td>
+<td style="text-align:left">Bundled in PRoot</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Namespace Sandboxing</strong></td>
+<td style="text-align:left">Enforced by kernel</td>
+<td style="text-align:left">Enforced by daemon</td>
+<td style="text-align:left">Disabled (Impure builds)</td>
+<td style="text-align:left">Emulated via ptrace</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Host System Conflict</strong></td>
+<td style="text-align:left">None (/usr is empty)</td>
+<td style="text-align:left">Managed via PATH priority</td>
+<td style="text-align:left">Managed via PATH priority</td>
+<td style="text-align:left">Completely isolated</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Systemd Service Control</strong></td>
+<td style="text-align:left">Fully declarative</td>
+<td style="text-align:left">Host distro controls daemons</td>
+<td style="text-align:left">Host distro controls daemons</td>
+<td style="text-align:left">None</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-glibc-locale-collision-warning">The Glibc Locale Collision Warning</h3>
+<ul>
+<li><strong>Symptom</strong>: Running any CLI application installed via standalone Nix emits:
+<code>bash: warning: setlocale: LC_ALL: cannot change locale (en_US.UTF-8)</code>.</li>
+<li><strong>Cause</strong>: The host Linux distribution maintains its locale database in <code>/usr/lib/locale/locale-archive</code> compiled against host Glibc. Nix's Glibc cannot parse conflicting binary locale schemas.</li>
+<li><strong>Fix</strong>: Install <code>glibcLocales</code> in your Nix profile and export <code>LOCALE_ARCHIVE</code>:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">nix-env</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -iA</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> nixpkgs.glibcLocales</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">export</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> LOCALE_ARCHIVE</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"$(</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">nix-env</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -q</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --out-path</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> nixpkgs.glibcLocales)/lib/locale/locale-archive"</span></span>
+<span class="line"></span></code></pre>Or in Home Manager:<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">programs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">bash</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">sessionVariables</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">LOCALE_ARCHIVE</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">${</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">pkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">glibcLocales</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">}</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">/lib/locale/locale-archive"</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic">;</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h3 id="host-systemd-upgrades-purging-the-nix-daemon">Host Systemd Upgrades Purging the Nix Daemon</h3>
+<ul>
+<li><strong>Symptom</strong>: After a major Debian or Ubuntu distribution upgrade (<code>do-release-upgrade</code>), <code>nix</code> commands immediately fail with:
+<code>error: cannot connect to daemon at '/nix/var/nix/daemon-socket/socket': Connection refused</code>.</li>
+<li><strong>Cause</strong>: Host distribution upgrades sometimes reset <code>/etc/systemd/system/</code> or disable third-party systemd units, stopping <code>nix-daemon.socket</code>.</li>
+<li><strong>Fix</strong>: Re-enable and start the socket unit on the host:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> systemctl</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> daemon-reload</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> systemctl</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> enable</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --now</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> nix-daemon.socket</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> nix-daemon.service</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h3 id="host-package-manager-overwriting-symlinks">Host Package Manager Overwriting Symlinks</h3>
+<ul>
+<li><strong>Symptom</strong>: Running <code>sudo apt upgrade</code> or <code>pacman -Syu</code> removes the <code>/etc/profile.d/nix.sh</code> script or breaks shell initialization.</li>
+<li><strong>Rule</strong>: Never install a package named <code>nix</code> or <code>nix-bin</code> from foreign distro repositories (e.g. <code>apt install nix</code>). Distribution-packaged Nix versions are notoriously outdated, modify default paths, and create conflicting configurations with the official Determinate Systems or NixOS multi-user installer.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/fundamentals/nix-mental-model/" class="wikilink">Nix Mental Model</a></li>
+<li><a href="/docs/nix/fundamentals/nix-build-graph-caches-and-trust/" class="wikilink">Nix Build Graph, Caches, and Trust</a></li>
+<li><a href="/docs/nix/other-platforms/nix-on-macos/" class="wikilink">Nix on macOS</a></li>
+<li><a href="/docs/nix/other-platforms/nix-on-windows-and-wsl/" class="wikilink">Nix on Windows and WSL</a></li>
+<li><a href="/docs/nix/packaging/elf-binaries-and-patchelf/" class="wikilink">ELF binaries and patchelf</a></li>
+<li><a href="/docs/nix/packaging/packages-and-dev-environments/" class="wikilink">Packages and dev environments</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/why-nixos-over-arch-and-debian/">Why NixOS Over Arch and Debian</a><p>Why I run NixOS on my own machine, and what it costs. Not a general distro comparison.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/boot-init-and-systemd/">Boot, init and systemd</a><p>The path from firmware to a running system, and how systemd builds the service graph.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/build-dynamism-ifd-and-incremental-compilation/">Build Dynamism, IFD, and Incremental Compilation</a><p>Nix plans the whole build before running it, which allows parallelism but rules out file-level incremental builds. Import from derivation and dynamic derivations work around that.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/content-addressing-trust-and-equivalence-classes/">Content-Addressing, Trust, and Equivalence Classes</a><p>Why input-addressed stores are unsafe to share between untrusted users, what content-addressing fixes, and why it has proved hard to ship.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/course/getting-started/1-3-installing-nix-the-right-way-multi-user-flakes-and-what-to-avoid/">1.3 Installing Nix the right way: multi-user, flakes, and what to avoid</a><p>Nix uses a store, typically /nix/store, and a database describing valid paths and references.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/other-platforms/nix-on-macos/">Nix on macOS</a><p>Running Nix on Darwin: the XNU kernel, Mach-O, the sealed APFS volume and nix-darwin.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/other-platforms/nix-on-windows-and-wsl/">Nix on Windows and WSL</a><p>Why Nix needs WSL on Windows, and how to set that up.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/references/">References</a><p>Standards, kernel documentation, POSIX references and official manuals behind the Linux and Nix notes.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#failure-modes-on-foreign-distributions">Failure Modes on Foreign Distributions</a></li><li class="l2"><a href="#multi-user-architecture-and-daemon-mechanics">Multi-User Architecture and Daemon Mechanics</a></li><li class="l3"><a href="#the-build-users-group-nixbld">The Build Users Group (nixbld)</a></li><li class="l3"><a href="#socket-activation-via-systemd">Socket Activation via Systemd</a></li><li class="l3"><a href="#shell-profile-initialization">Shell Profile Initialization</a></li><li class="l2"><a href="#host-toolchain-isolation-and-foreign-binary-execution">Host Toolchain Isolation and Foreign Binary Execution</a></li><li class="l3"><a href="#how-nix-prevents-host-library-contamination">How Nix Prevents Host Library Contamination</a></li><li class="l3"><a href="#running-unpatched-binaries-on-foreign-systems-nix-ld">Running Unpatched Binaries on Foreign Systems: nix-ld</a></li><li class="l2"><a href="#unprivileged-fallback-options-nix-portable-and-proot">Unprivileged Fallback Options: nix-portable and PRoot</a></li><li class="l2"><a href="#deployment-topologies-compared">Deployment Topologies compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-glibc-locale-collision-warning">The Glibc Locale Collision Warning</a></li><li class="l3"><a href="#host-systemd-upgrades-purging-the-nix-daemon">Host Systemd Upgrades Purging the Nix Daemon</a></li><li class="l3"><a href="#host-package-manager-overwriting-symlinks">Host Package Manager Overwriting Symlinks</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 114 63 100 60 74"/><g class="leaves"><ellipse cx="49.8" cy="123.8" rx="12" ry="5.0" transform="rotate(28 49.8 123.8)"/><ellipse cx="71.9" cy="107.1" rx="14" ry="5.9" transform="rotate(-28 71.9 107.1)"/><ellipse cx="46.4" cy="90.4" rx="16" ry="6.7" transform="rotate(28 46.4 90.4)"/><ellipse cx="70.2" cy="77.8" rx="12" ry="5.0" transform="rotate(-28 70.2 77.8)"/></g><ellipse class="bud" cx="60" cy="66" rx="6" ry="10"/></g></svg><p><b>Budding</b>Taking shape.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

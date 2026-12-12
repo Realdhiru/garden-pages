@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network attacks and defenses · garden</title>
+<meta name="description" content="Common attack types against networks and hosts, and the controls that stop them.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/threats/network-attacks-and-defenses/">
+<meta property="og:title" content="Network attacks and defenses">
+<meta property="og:description" content="Common attack types against networks and hosts, and the controls that stop them.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/threats/network-attacks-and-defenses/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><a href="/docs/networking/threats/">Threats and attacks</a><i>/</i><span>Network attacks and defenses</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>7 min read</span></div><h1>Network attacks and defenses</h1><p class="lede">Common attack types against networks and hosts, and the controls that stop them.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/cybersecurity/">cybersecurity</a><a href="/tags/exploits/">exploits</a><a href="/tags/brute-force/">brute-force</a><a href="/tags/mitm/">mitm</a><a href="/tags/rce/">rce</a><a href="/tags/ddos/">ddos</a><a href="/tags/cve/">cve</a><a href="/tags/xz-backdoor/">xz-backdoor</a><a href="/tags/defense-in-depth/">defense-in-depth</a></span></div></header>
+<div class="prose"><p>Network security is an asymmetric discipline: a defender must secure every listening port, boundary interface, and software dependency, whereas an adversary only needs to discover a single unpatched buffer overflow or misconfigured credential. Understanding the concrete operational mechanics of primary network attack vectors—from <strong>Credential Stuffing</strong> and <strong>Man-in-the-Middle</strong> to <strong>Remote Code Execution (RCE)</strong> and <strong>Volumetric DDoS</strong>—is essential for implementing defense-in-depth.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many administrators believe that installing antivirus software and enabling a basic firewall makes their infrastructure &quot;secure&quot;, treating cybersecurity as a product purchased rather than an ongoing operational discipline.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>The Password Reuse Credential Stuffing Breach</strong>: An organization enforces complex passwords on their public SSH bastion server, but permits password-based authentication. An attacker downloads a public breach database containing 500 million leaked credentials from a consumer social media hack. The attacker runs an automated credential stuffing tool against the server. An employee who reused their personal password across accounts is compromised in seconds without any software vulnerability being exploited.</li>
+<li><strong>The Log4Shell / RCE Unprivileged Escape</strong>: An internal logging daemon encounters a string containing an unvalidated JNDI lookup (Log4Shell - CVE-2021-44228). The process connects outbound to the attacker's server, downloads a Java class, and executes a reverse shell. Because the service ran as <code>root</code> without container or systemd sandboxing, the attacker instantly gains full kernel-level root access over the physical machine.</li>
+<li><strong>The XZ Utils Supply Chain Infiltration (CVE-2024-3094)</strong>: In early 2024, a state-sponsored actor spent two years gaining trust in the open-source <code>xz</code> project. The attacker injected obfuscated binary test files into the release tarball that modified the build process to inject a backdoor into <code>liblzma.so</code>. Because Debian and Fedora patched <code>sshd</code> to link <code>libsystemd</code> (which linked <code>liblzma</code>), the backdoor intercepted SSH authentication functions, allowing unauthorized remote execution via forged certificates.</li>
+</ol>
+<h2 id="core-network-attack-primitives">Core Network Attack Primitives</h2>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| Primary Network Attack Classification                                   |
+|                                                                         |
+| 1. Authentication Attacks : Brute-Force, Credential Stuffing            |
+| 2. Interception Attacks   : Man-in-the-Middle (ARP, DNS, SSL Stripping) |
+| 3. Execution Attacks      : Remote Code Execution (RCE), Memory Corrupt |
+| 4. Privilege Attacks      : Local Privilege Escalation, SUID Hijacking  |
+| 5. Availability Attacks   : Volumetric &amp; Protocol DDoS (SYN Flood, Amp) |
++-------------------------------------------------------------------------+
+</code></pre>
+<h3 id="brute-force-and-credential-stuffing-attacks">Brute-Force and Credential Stuffing Attacks</h3>
+<h4 id="mechanism">Mechanism:</h4>
+<ul>
+<li><strong>Brute-Force</strong>: An attacker uses automated tools (e.g. <code>hydra</code>, <code>medusa</code>) to rapidly test thousands of passwords against an exposed authentication socket (SSH, FTP, HTTP Basic Auth).</li>
+<li><strong>Credential Stuffing</strong>: The attacker takes pairs of emails and passwords leaked from third-party database breaches and systematically tests them against unrelated corporate systems, exploiting human password reuse.</li>
+</ul>
+<h4 id="preconditions">Preconditions:</h4>
+<p>An exposed authentication endpoint with password authentication enabled and zero rate-limiting or IP lockout protections.</p>
+<h4 id="detection">Detection:</h4>
+<p>High frequency of failed authentication attempts in system logs:</p>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">journalctl</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -u</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> sshd</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -g</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "Failed password"</span></span>
+<span class="line"></span></code></pre><h4 id="defensive-mitigation">Defensive Mitigation:</h4>
+<ol>
+<li><strong>Disable Password Authentication</strong>: Enforce cryptographic public keys exclusively (e.g. Ed25519 for SSH).</li>
+<li><strong>Rate Limiting &amp; Intrusion Prevention</strong>: Deploy <code>fail2ban</code> or <code>crowdsec</code> to dynamically inject temporary firewall DROP rules after 3–5 failed attempts.</li>
+<li><strong>Multi-Factor Authentication (MFA)</strong>: Require FIDO2/WebAuthn hardware security keys.</li>
+</ol>
+<h3 id="man-in-the-middle-mitm-and-eavesdropping">Man-in-the-Middle (MITM) and Eavesdropping</h3>
+<h4 id="mechanism-2">Mechanism:</h4>
+<p>The attacker places themselves inline between two communicating endpoints without either endpoint's knowledge:</p>
+<ul>
+<li><strong>ARP Poisoning</strong>: The attacker floods the LAN with forged ARP replies, telling the victim that the default gateway's IP belongs to the attacker's MAC address.</li>
+<li><strong>SSL Stripping</strong>: The attacker intercepts cleartext HTTP requests and prevents the browser from upgrading to HTTPS, proxying encrypted traffic to the real server while serving cleartext to the victim.</li>
+</ul>
+<pre class="code"><code>Legitimate Flow:
+  Victim Workstation ─────────(HTTPS / TLS 1.3)─────────&gt; Public Web Server
+
+MITM Flow under ARP Poisoning:
+  Victim Workstation ───[ Unencrypted or Downgraded ]───&gt; Attacker Laptop (Inline)
+                                                                 │ (Sniffs Passwords)
+                                                                 v
+                                                          Public Web Server
+</code></pre>
+<h4 id="preconditions-2">Preconditions:</h4>
+<p>Shared access to an untrusted local broadcast domain (e.g. public coffee shop Wi-Fi) and the use of unencrypted protocols (HTTP, Telnet) or legacy TLS configurations vulnerable to downgrade attacks.</p>
+<h4 id="defensive-mitigation-2">Defensive Mitigation:</h4>
+<ol>
+<li><strong>End-to-End Encryption</strong>: Enforce TLS 1.3 or SSH everywhere; traffic payload is cryptographically indecipherable to intermediate eavesdroppers.</li>
+<li><strong>HTTP Strict Transport Security (HSTS)</strong>: Browser headers enforcing HTTPS-only connections, rendering SSL stripping ineffective.</li>
+<li><strong>Dynamic ARP Inspection (DAI)</strong>: Enterprise switches validate ARP replies against trusted DHCP bindings, dropping forged packets.</li>
+</ol>
+<h3 id="remote-code-execution-rce">Remote Code Execution (RCE)</h3>
+<h4 id="mechanism-3">Mechanism:</h4>
+<p>RCE represents the most critical vulnerability category in software security (CVSS 9.0–10.0). It occurs when a remote network daemon parses unvalidated user input, triggering:</p>
+<ul>
+<li><strong>Memory Corruption</strong>: Buffer overflows or use-after-free conditions in C/C++ daemons allowing an attacker to overwrite instruction pointers (<code>RIP</code>) and execute injected shellcode.</li>
+<li><strong>Command Injection</strong>: Passing unsanitized web form data or headers directly to a shell command (e.g. <code>system(&quot;ping &quot; + user_input)</code>).</li>
+<li><strong>Deserialization Flaws</strong>: Ingesting untrusted serialized object streams (e.g. Java, Python pickle, PHP object injection) that instantiate malicious classes upon parsing.</li>
+</ul>
+<h4 id="preconditions-3">Preconditions:</h4>
+<p>Flawed application code exposed to network input without bounds checking or input sanitization.</p>
+<h4 id="detection-2">Detection:</h4>
+<p>Detecting unexpected child processes spawned by application daemons:</p>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Web server processes should NEVER spawn bash or sh!</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">pgrep</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -P</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> $(</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">pgrep</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -f</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "nginx|httpd|node"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">) </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">-l</span></span>
+<span class="line"></span></code></pre><h4 id="defensive-mitigation-3">Defensive Mitigation:</h4>
+<ol>
+<li><strong>Unprivileged Isolation</strong>: Never run network daemons as <code>root</code>. Run services under dedicated systemd dynamic users (<code>DynamicUser = true</code>).</li>
+<li><strong>Kernel Sandboxing</strong>: Restrict process system calls via <strong>Seccomp</strong> filters and enforce filesystem write restrictions via Linux namespaces and AppArmor.</li>
+<li><strong>Memory Safety</strong>: Transition performance-critical network services to memory-safe languages (Rust, Go) to eliminate 70% of memory corruption vulnerabilities by construction.</li>
+</ol>
+<h3 id="denial-of-service-dos-and-distributed-denial-of-service-ddos">Denial of Service (DoS) and Distributed Denial of Service (DDoS)</h3>
+<p>DDoS attacks overwhelm a target's resources through coordinated distributed flooding:</p>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| The 3 Layers of Denial of Service                                      |
+|                                                                         |
+| 1. Volumetric Attacks   : Saturates physical WAN bandwidth (Gbps/Tbps)  |
+|                           (UDP Amplification, DNS/NTP Floods, ICMP)     |
+| 2. Protocol Attacks     : Exhausts kernel state tables (Packets/Sec)    |
+|                           (TCP SYN Floods, Fragmented Packet Overflows) |
+| 3. Application Attacks  : Exhausts CPU, RAM, or DB connections (Req/Sec)|
+|                           (Slowloris, Complex Regex / ReDoS, SQL abuse) |
++-------------------------------------------------------------------------+
+</code></pre>
+<h4 id="layer-7-slowloris-attack">Layer 7 Slowloris Attack:</h4>
+<p>An attacker opens hundreds of HTTP connections to a web server and sends incomplete headers very slowly (e.g. 1 header every 15 seconds: <code>X-Header: foo\r\n</code>). The web server keeps each connection thread open waiting for the request to complete, quickly exhausting its worker pool (<code>MaxRequestWorkers</code>) and preventing legitimate users from loading pages.</p>
+<h4 id="defensive-mitigation-4">Defensive Mitigation:</h4>
+<ul>
+<li><strong>Volumetric DDoS</strong>: Must be mitigated upstream by multi-terabit Anycast Content Delivery Networks (CDNs like Cloudflare, Fastly, AWS CloudFront) that absorb and scrub raw bandwidth.</li>
+<li><strong>Protocol DDoS</strong>: Mitigated by enabling kernel <strong>SYN Cookies</strong> (<code>net.ipv4.tcp_syncookies = 1</code>).</li>
+<li><strong>Application DDoS</strong>: Mitigated by configuring aggressive connection and header read timeouts in front-end reverse proxies (e.g. <code>client_header_timeout 5s;</code> in NGINX).</li>
+</ul>
+<h2 id="vulnerability-management-cves-and-cvss-scoring">Vulnerability Management: CVEs and CVSS Scoring</h2>
+<p>Vulnerabilities are coordinated globally by MITRE and the National Vulnerability Database (NVD):</p>
+<pre class="code"><code>Vulnerability Lifecycle:
+  Discovery (Researcher / Adversary)
+         │
+         v
+  CVE Identifier Assigned (e.g. CVE-2024-3094)
+         │
+         v
+  CVSS v3.1 Scoring Calculated (Base Score: 0.0 to 10.0)
+         │
+         v
+  Vendor Patch Published &amp; Deployed via Declarative Package Managers
+</code></pre>
+<h3 id="the-common-vulnerability-scoring-system-cvss">The Common Vulnerability Scoring System (CVSS):</h3>
+<ul>
+<li><strong>Low (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.1</mn><mtext>–</mtext><mn>3.9</mn></mrow><annotation encoding="application/x-tex">0.1–3.9</annotation></semantics></math></span>)</strong>: Minor information disclosure requiring physical access.</li>
+<li><strong>Medium (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4.0</mn><mtext>–</mtext><mn>6.9</mn></mrow><annotation encoding="application/x-tex">4.0–6.9</annotation></semantics></math></span>)</strong>: Local denial of service or authenticated privilege escalation.</li>
+<li><strong>High (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>7.0</mn><mtext>–</mtext><mn>8.9</mn></mrow><annotation encoding="application/x-tex">7.0–8.9</annotation></semantics></math></span>)</strong>: Serious vulnerability requiring elevated complexity.</li>
+<li><strong>Critical (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>9.0</mn><mtext>–</mtext><mn>10.0</mn></mrow><annotation encoding="application/x-tex">9.0–10.0</annotation></semantics></math></span>)</strong>: Unauthenticated, low-complexity, remote code execution over a network with full system compromise (e.g. Log4Shell = <code>10.0</code>, XZ Backdoor = <code>10.0</code>).</li>
+</ul>
+<h2 id="attack-characteristics-compared">Attack Characteristics compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Attack Vector</th>
+<th style="text-align:left">Primary Target Layer</th>
+<th style="text-align:left">Exploits What Flaw?</th>
+<th style="text-align:center">Bypasses Firewall?</th>
+<th style="text-align:left">Key Defensive Control</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Credential Stuffing</strong></td>
+<td style="text-align:left">Layer 7 (Application)</td>
+<td style="text-align:left">Password reuse / Leaked DBs</td>
+<td style="text-align:center"><strong>Yes</strong> (Port is open)</td>
+<td style="text-align:left">Disable password auth; Enforce MFA</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>ARP Poisoning</strong></td>
+<td style="text-align:left">Layer 2 (Data Link)</td>
+<td style="text-align:left">Unauthenticated L2 protocol</td>
+<td style="text-align:center">N/A (Internal LAN)</td>
+<td style="text-align:left">Dynamic ARP Inspection (DAI)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>TCP SYN Flood</strong></td>
+<td style="text-align:left">Layer 4 (Transport)</td>
+<td style="text-align:left">Half-open socket memory</td>
+<td style="text-align:center">No (Dropped by SPI)</td>
+<td style="text-align:left">Kernel SYN Cookies</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Buffer Overflow RCE</strong></td>
+<td style="text-align:left">Layer 7 (Application)</td>
+<td style="text-align:left">Memory bounds bug in C/C++</td>
+<td style="text-align:center"><strong>Yes</strong> (Valid TCP port)</td>
+<td style="text-align:left">Unprivileged sandboxing &amp; Rust</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Slowloris</strong></td>
+<td style="text-align:left">Layer 7 (Application)</td>
+<td style="text-align:left">Slow HTTP header timeouts</td>
+<td style="text-align:center"><strong>Yes</strong> (Valid port 80/443)</td>
+<td style="text-align:left">Aggressive proxy read timeouts</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>DNS Amplification</strong></td>
+<td style="text-align:left">Layer 3/4 (Volumetric)</td>
+<td style="text-align:left">Open UDP reflector + Spoofing</td>
+<td style="text-align:center">No (Saturates pipe)</td>
+<td style="text-align:left">Upstream Anycast BGP scrubbing</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-false-security-of-wafs-against-zero-days">The False Security of WAFs against Zero-Days</h3>
+<ul>
+<li><strong>Symptom</strong>: An enterprise relies entirely on a Web Application Firewall (WAF) using signature regex rules to block attacks, and delays patching their backend application.</li>
+<li><strong>Cause</strong>: WAFs inspect known attack signatures. When a zero-day exploit arrives with alternate character encodings (e.g. nested <code>${lower:j}${lower:n}${lower:d}${lower:i}</code> strings in Log4Shell), the WAF regex fails to match, and the malicious payload executes unobstructed.</li>
+<li><strong>Rule</strong>: A WAF is a defense-in-depth shield to buy time; it is <strong>never a replacement for prompt software patch management</strong>.</li>
+</ul>
+<h3 id="security-scanners-mistaken-for-malicious-intrusions">Security Scanners Mistaken for Malicious Intrusions</h3>
+<ul>
+<li><strong>Symptom</strong>: Security alerts fire continuously because an IP address is scanning all ports on your web server.</li>
+<li><strong>Cause</strong>: Academic institutions (e.g. Shadowserver, Censys, University of Michigan) continuously scan the entire IPv4 Internet for research and vulnerability notification.</li>
+<li><strong>Fix</strong>: Check source IP reverse DNS and WHOIS before escalating security incidents; prioritize hardening listening daemons over attempting to block every passive Internet scanner.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><a href="/docs/networking/threats/threat-modeling-and-reconnaissance/" class="wikilink">Threat modeling and reconnaissance</a></li>
+<li><a href="/docs/networking/threats/ip-privacy-geolocation-and-ddos/" class="wikilink">IP privacy, geolocation and DDoS</a></li>
+<li><a href="/docs/networking/crypto-and-access/cryptography-tls-and-pki/" class="wikilink">Cryptography, TLS and PKI</a></li>
+<li><a href="/docs/networking/crypto-and-access/ssh-and-hardened-remote-access/" class="wikilink">SSH and hardened remote access</a></li>
+<li><a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/" class="wikilink">Firewalls and stateful filtering</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/foundations/ethernet-switching-and-arp/">Ethernet, switching and ARP</a><p>How frames move inside a local network and how ARP maps IP addresses to MAC addresses.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/networking-glossary-and-reference/">Networking glossary and reference</a><p>Terms, standard ports, reserved address ranges, command cheat sheets and troubleshooting trees in one place.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-hierarchy-and-records/">DNS hierarchy and records</a><p>How the global DNS database is organised into zones, which servers answer for them and what each record type does.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/foundations/ethernet-switching-and-arp/">Ethernet, switching and ARP</a><p>How frames move inside a local network and how ARP maps IP addresses to MAC addresses.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/ip-privacy-geolocation-and-ddos/">IP privacy, geolocation and DDoS</a><p>What a public IP address does and does not reveal, and how denial-of-service attacks work.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/threat-modeling-and-reconnaissance/">Threat modeling and reconnaissance</a><p>How to map an attack surface and think about threats the way an attacker would.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/transport/udp/">UDP</a><p>A connectionless transport with no handshake or retransmission, and where that trade-off pays off.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#core-network-attack-primitives">Core Network Attack Primitives</a></li><li class="l3"><a href="#brute-force-and-credential-stuffing-attacks">Brute-Force and Credential Stuffing Attacks</a></li><li class="l3"><a href="#man-in-the-middle-mitm-and-eavesdropping">Man-in-the-Middle (MITM) and Eavesdropping</a></li><li class="l3"><a href="#remote-code-execution-rce">Remote Code Execution (RCE)</a></li><li class="l3"><a href="#denial-of-service-dos-and-distributed-denial-of-service-ddos">Denial of Service (DoS) and Distributed Denial of Service (DDoS)</a></li><li class="l2"><a href="#vulnerability-management-cves-and-cvss-scoring">Vulnerability Management: CVEs and CVSS Scoring</a></li><li class="l3"><a href="#the-common-vulnerability-scoring-system-cvss">The Common Vulnerability Scoring System (CVSS):</a></li><li class="l2"><a href="#attack-characteristics-compared">Attack Characteristics compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-false-security-of-wafs-against-zero-days">The False Security of WAFs against Zero-Days</a></li><li class="l3"><a href="#security-scanners-mistaken-for-malicious-intrusions">Security Scanners Mistaken for Malicious Intrusions</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

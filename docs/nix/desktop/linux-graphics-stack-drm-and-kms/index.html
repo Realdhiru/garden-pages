@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linux graphics stack, DRM and KMS · garden</title>
+<meta name="description" content="How the kernel's DRM and KMS subsystems separate rendering from scanout and talk to the display.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/desktop/linux-graphics-stack-drm-and-kms/">
+<meta property="og:title" content="Linux graphics stack, DRM and KMS">
+<meta property="og:description" content="How the kernel's DRM and KMS subsystems separate rendering from scanout and talk to the display.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/desktop/linux-graphics-stack-drm-and-kms/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/desktop/">Wayland and desktop</a><i>/</i><span>Linux graphics stack, DRM and KMS</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>6 min read</span></div><h1>Linux graphics stack, DRM and KMS</h1><p class="lede">How the kernel's DRM and KMS subsystems separate rendering from scanout and talk to the display.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/linux/">linux</a><a href="/tags/graphics/">graphics</a><a href="/tags/drm/">drm</a><a href="/tags/kms/">kms</a><a href="/tags/gbm/">gbm</a><a href="/tags/dma-buf/">dma-buf</a><a href="/tags/opengl/">opengl</a><a href="/tags/vulkan/">vulkan</a></span></div></header>
+<div class="prose"><p>Modern Linux graphical presentation bypasses legacy user-space X11 server drivers by interacting directly with the Linux kernel's <strong>Direct Rendering Manager (DRM)</strong> and <strong>Kernel Mode Setting (KMS)</strong> subsystems. This architecture separates rendering from scanout, orchestrating zero-copy buffer sharing across GPUs and display panels.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many engineers believe the display server or compositor physically paints pixels onto the monitor, or that user applications write RGB values directly to video memory.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>Confusing Rendering with Composition and Scanout</strong>:
+<ul>
+<li><strong>Rendering</strong>: Computing pixel values (OpenGL, Vulkan, software rasterization).</li>
+<li><strong>Composition</strong>: Combining multiple application buffers into a single scene graph.</li>
+<li><strong>Scanout</strong>: The physical hardware controller reading memory blocks from DRAM and converting them into HDMI/DisplayPort/eDP electrical signals.</li>
+</ul>
+</li>
+<li><strong>Double-Copy Performance Degradation</strong>: Allocating software framebuffers in system RAM, copying pixel bytes to an application buffer, copying again across a socket to the compositor, and copying once more into GPU VRAM. Modern Wayland/DRM stacks eliminate all intermediate copies using <strong>DMA-BUF</strong> file descriptor sharing.</li>
+<li><strong>Atomic Commit Race Conditions</strong>: Attempting legacy non-atomic modesetting where CRTC resolution, display timing, and framebuffer addresses are updated in independent sequential <code>ioctl()</code> calls. If a frame renders mid-transition, the screen flickers or displays torn, distorted geometry.</li>
+</ol>
+<h2 id="kernel-graphics-nodes-card-nodes-vs-render-nodes">Kernel Graphics Nodes: Card Nodes vs. Render Nodes</h2>
+<p>The DRM subsystem exposes GPU capabilities through two character devices under <code>/dev/dri/</code>:</p>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| Linux DRM Subsystem (/dev/dri/)                                         |
+|                                                                         |
+| +-----------------------------------+ +-------------------------------+ |
+| | /dev/dri/card0 (Primary Node)     | | /dev/dri/renderD128 (Render)  | |
+| | - Owns hardware display scanout   | | - Pure GPU compute/rendering  | |
+| | - Requires DRM Master privileges  | | - Unprivileged userspace access| |
+| | - Configures KMS (Modes, CRTCs)   | | - No display output control   | |
+| | - Owned by Compositor / X11 Server| | - Used by Apps, Vulkan, VA-API| |
+| +-----------------------------------+ +-------------------------------+ |
++-------------------------------------------------------------------------+
+</code></pre>
+<h3 id="drm-master-card0">DRM Master (<code>card0</code>)</h3>
+<p>Only <strong>one</strong> user-space process at a time can acquire <strong>DRM Master</strong> authority (<code>DRM_IOCTL_SET_MASTER</code>). This privilege is held by the active display compositor (e.g. Hyprland, Mutter, Sway). DRM Master is required to reconfigure physical display resolutions, assign framebuffers to scanout planes, and perform page flips.</p>
+<h3 id="unprivileged-render-nodes-renderd128">Unprivileged Render Nodes (<code>renderD128</code>)</h3>
+<p>Client applications (games, web browsers, media players) do not need DRM Master. They open <code>/dev/dri/renderD128</code> to allocate GPU buffers, compile shaders, execute Vulkan/OpenGL commands, and run hardware video acceleration (VA-API / QuickSync) without possessing rights to alter the physical display mode.</p>
+<h2 id="kernel-mode-setting-kms-hardware-pipeline">Kernel Mode Setting (KMS) Hardware Pipeline</h2>
+<p>KMS models the physical silicon pipeline of display controllers using a Directed Acyclic Graph:</p>
+<pre class="code"><code>+-------------+      +--------------+      +--------------+      +----------------+
+| Framebuffer | ---&gt; |    Plane     | ---&gt; |     CRTC     | ---&gt; |   Connector    |
+| (GPU Buffer |      | (Primary,    |      | (Display     |      | (Physical Port:|
+|  in DRAM)   |      |  Overlay,    |      |  Scanout     |      |  eDP, HDMI, DP,|
+|             |      |  Cursor)     |      |  Engine)     |      |  Panel timing) |
++-------------+      +--------------+      +--------------+      +----------------+
+</code></pre>
+<h3 id="framebuffer-drm-framebuffer">Framebuffer (<code>drm_framebuffer</code>)</h3>
+<p>A reference to a memory buffer (allocated via GBM or DMA-BUF) containing pixel data in a specific color format (e.g. <code>DRM_FORMAT_XRGB8888</code>).</p>
+<h3 id="planes-drm-plane">Planes (<code>drm_plane</code>)</h3>
+<p>Hardware image processing units on the GPU that can blend multiple memory sources before scanout:</p>
+<ul>
+<li><strong>Primary Plane</strong>: Covers the entire screen; hosts the compositor's main desktop image.</li>
+<li><strong>Overlay Plane</strong>: Secondary hardware plane used for hardware video playback or fullscreen game surfaces. Allows the GPU to overlay video directly without requiring the compositor to re-render the background.</li>
+<li><strong>Cursor Plane</strong>: High-priority hardware plane for the mouse pointer, updating at low latency independent of desktop framerate.</li>
+</ul>
+<h3 id="crtc-cathode-ray-tube-controller">CRTC (Cathode Ray Tube Controller)</h3>
+<p>The display timing generator. It reads pixel data from planes, applies gamma correction / color lookup tables (LUT), generates horizontal/vertical synchronization pulses (VBLANK), and dictates display resolution and refresh rate (e.g. <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2880</mn><mo>×</mo><mn>1800</mn></mrow><annotation encoding="application/x-tex">2880\times1800</annotation></semantics></math></span> @ <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>120</mn><mtext>Hz</mtext></mrow><annotation encoding="application/x-tex">120\text{Hz}</annotation></semantics></math></span>).</p>
+<h3 id="encoders-and-connectors">Encoders and Connectors</h3>
+<ul>
+<li><strong>Encoder</strong>: Converts digital pixel data from the CRTC into the electrical signal format required by the transmission standard (TMDS for HDMI, Packetized for DisplayPort/eDP).</li>
+<li><strong>Connector</strong>: Represents the physical output port (<code>eDP-1</code>, <code>HDMI-A-1</code>). Exposes EDID metadata, supported display modes, and hotplug status.</li>
+</ul>
+<h2 id="zero-copy-buffer-sharing-gbm-and-dma-buf">Zero-Copy Buffer Sharing: GBM and DMA-BUF</h2>
+<p>Modern Linux graphics eliminates memory copies by passing buffer memory references between processes using kernel file descriptors.</p>
+<pre class="code"><code>Client Application (mpv / Chrome / Game)
+  | 1. Allocates GPU buffer via GBM on /dev/dri/renderD128
+  | 2. Renders frame via Vulkan / EGL
+  | 3. Exports buffer as DMA-BUF file descriptor
+  v
+Unix Domain Socket (AF_UNIX)
+  | 4. Passes DMA-BUF fd via SCM_RIGHTS ancillary data
+  v
+Wayland Compositor (Hyprland / Mutter)
+  | 5. Imports DMA-BUF fd into its own EGL context via eglCreateImageKHR
+  | 6. Evaluates surface:
+  |      - If windowed: Compositor composites buffer into scene texture
+  |      - If fullscreen: Compositor passes DMA-BUF directly to KMS Plane
+  v
+DRM / KMS Driver
+  | 7. Atomic Page Flip scans out buffer directly to physical display
+</code></pre>
+<h3 id="generic-buffer-management-gbm">Generic Buffer Management (GBM)</h3>
+<p>GBM is an open-source userspace library (<code>libgbm</code>, part of Mesa) providing an API to allocate graphical buffers suitable for scanout and sharing. It maps GPU tiling formats, color spaces, and memory modifiers.</p>
+<h3 id="dma-buf-kernel-zero-copy-primitives">DMA-BUF: Kernel Zero-Copy Primitives</h3>
+<p>DMA-BUF is a Linux kernel subsystem for sharing memory buffers across multiple hardware devices and drivers (e.g., sharing a video decoder buffer directly with a 3D GPU and a display scanout plane). A DMA-BUF is represented in userspace as an ordinary numeric <strong>file descriptor</strong>, allowing it to pass across UNIX domain sockets with <code>SCM_RIGHTS</code>.</p>
+<h2 id="atomic-modesetting-and-direct-scanout">Atomic Modesetting and Direct Scanout</h2>
+<h3 id="atomic-modesetting-drm-ioctl-mode-atomic-commit">Atomic Modesetting (<code>DRM_IOCTL_MODE_ATOMIC_COMMIT</code>)</h3>
+<p>Legacy KMS required multiple non-synchronized <code>ioctl()</code> calls to update screen state, causing visual tearing.</p>
+<ul>
+<li>In <strong>Atomic KMS</strong>, all desired state changes (plane positions, framebuffers, CRTC mode, gamma ramps) are batched into a single atomic property set.</li>
+<li>The kernel driver evaluates the entire set atomically:
+<ul>
+<li>If valid, the hardware applies all changes simultaneously during the next VBLANK interval.</li>
+<li>If hardware cannot support the configuration, the entire commit fails cleanly with zero screen artifacts (<code>DRM_MODE_ATOMIC_TEST_ONLY</code>).</li>
+</ul>
+</li>
+</ul>
+<h3 id="direct-scanout-optimization">Direct Scanout Optimization</h3>
+<p>When an application (such as a fullscreen video player or game) matches the exact resolution and color format of the physical display:</p>
+<ul>
+<li>The compositor does not composite the client buffer into its desktop scene graph.</li>
+<li>It directly assigns the client's DMA-BUF to the KMS <strong>Primary Plane</strong>.</li>
+<li><strong>Result</strong>: Zero composition overhead, zero GPU shader cycles spent on desktop composition, lowest possible input latency, and significant power reduction.</li>
+</ul>
+<h2 id="graphics-interfaces-compared">Graphics Interfaces compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Layer</th>
+<th style="text-align:left">Primary Role</th>
+<th style="text-align:left">Hardware Node</th>
+<th style="text-align:left">Typical APIs</th>
+<th style="text-align:left">User / Process</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>KMS</strong></td>
+<td style="text-align:left">Hardware scanout &amp; timing</td>
+<td style="text-align:left"><code>/dev/dri/card0</code></td>
+<td style="text-align:left"><code>libdrm</code>, Atomic ioctls</td>
+<td style="text-align:left">Display Compositor (DRM Master)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>GBM</strong></td>
+<td style="text-align:left">Buffer allocation &amp; modifiers</td>
+<td style="text-align:left">Both</td>
+<td style="text-align:left"><code>libgbm</code> (Mesa)</td>
+<td style="text-align:left">Compositor &amp; Rendering toolkits</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>DMA-BUF</strong></td>
+<td style="text-align:left">Cross-device memory sharing</td>
+<td style="text-align:left">Kernel VFS fd</td>
+<td style="text-align:left"><code>linux-dmabuf</code> protocol</td>
+<td style="text-align:left">Wayland clients &amp; Compositor</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Vulkan / EGL</strong></td>
+<td style="text-align:left">3D rendering &amp; rasterization</td>
+<td style="text-align:left"><code>/dev/dri/renderD128</code></td>
+<td style="text-align:left">Vulkan, OpenGL, OpenCL</td>
+<td style="text-align:left">User Applications &amp; Compositor</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>VA-API</strong></td>
+<td style="text-align:left">Hardware video decoding</td>
+<td style="text-align:left"><code>/dev/dri/renderD128</code></td>
+<td style="text-align:left"><code>libva</code>, Intel QuickSync</td>
+<td style="text-align:left">Media players (<code>mpv</code>), Web browsers</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="gpu-ring-buffer-hangs-under-rapid-drm-commits">GPU Ring Buffer Hangs under Rapid DRM Commits</h3>
+<ul>
+<li><strong>Symptom</strong>: System locks up, display freezes, kernel log reports <code>i915: Resetting chip for stopped counter on rcs0</code> or <code>amdgpu: GPU reset begin!</code>, followed by compositor crash (<code>SIGABRT</code>).</li>
+<li><strong>Cause</strong>: Rapidly thrashing DRM framebuffer allocations and issuing atomic page-flips faster than the hardware VBLANK scanout cadence exhausts GPU command ring buffers, triggering hardware watchdog timeouts.</li>
+<li><strong>Fix</strong>: Always pace frame presentation using the Wayland presentation-time protocol and throttle visual mode switches with a debounce timer (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≥</mo><mn>1.5</mn><mtext>s</mtext></mrow><annotation encoding="application/x-tex">\ge 1.5\text{s}</annotation></semantics></math></span>) to let GPU memory allocations settle.</li>
+</ul>
+<h3 id="xwayland-hidpi-subpixel-blur">XWayland HiDPI Subpixel Blur</h3>
+<ul>
+<li><strong>Symptom</strong>: Older legacy X11 applications look blurry and soft on high-resolution (HiDPI / 2.8K / 4K) screens.</li>
+<li><strong>Cause</strong>: XWayland renders the client at <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>×</mo></mrow><annotation encoding="application/x-tex">1\times</annotation></semantics></math></span> scale into a fixed buffer, and the Wayland compositor scales up the resulting texture using bilinear filtering.</li>
+<li><strong>Fix</strong>: Force native Wayland execution on Chromium/Electron apps via <code>NIXOS_OZONE_WL=1</code> and <code>--ozone-platform-hint=wayland</code>, bypassing XWayland entirely.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/desktop/wayland-architecture/" class="wikilink">Wayland architecture</a></li>
+<li><a href="/docs/nix/linux/linux-foundations/" class="wikilink">Linux foundations</a></li>
+<li><a href="/docs/nix/linux/ipc-and-event-systems/" class="wikilink">IPC and event systems</a></li>
+<li><a href="/docs/nix/linux/power-and-event-design/" class="wikilink">Power and event design</a></li>
+<li><a href="/docs/nix/desktop/pipewire-internals/" class="wikilink">PipeWire internals</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/boot-init-and-systemd/">Boot, init and systemd</a><p>The path from firmware to a running system, and how systemd builds the service graph.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/d-bus/">D-Bus</a><p>The message bus that connects system daemons, compositors and desktop applications on Linux.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/dynamic-linking-and-the-stat-storm/">Dynamic linking and the stat storm</a><p>Why a store-based system makes the dynamic linker slow, and how RUNPATH changes library lookup.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/packaging/elf-binaries-and-patchelf/">ELF binaries and patchelf</a><p>How ELF binaries find their linker and libraries, and how patchelf makes foreign binaries run on NixOS.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/desktop/alsa-pulseaudio-and-pipewire/">ALSA, PulseAudio and PipeWire</a><p>How 25 years of Linux audio servers fit together, what each layer does, and why PipeWire replaced PulseAudio and JACK.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/nixos-desktop/hyprland-and-gpu-problems/">Hyprland and GPU Problems</a><p>GPU ring hangs, a black screen that ignored input, and four rounds of scrolling layout fixes.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/gaming/hardware/intel-iris-xe-gaming-and-gamescope-traps/">Intel Iris Xe Gaming and Gamescope Traps</a><p>Gamescope makes game windows vanish on Iris Xe under Wayland. Keep it off and fix HiDPI with two registry keys.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/desktop/pipewire-internals/">PipeWire internals</a><p>How PipeWire routes audio as a graph, with low latency and zero-copy buffers.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/desktop/wayland-architecture/">Wayland architecture</a><p>Wayland is a protocol, not a server. This explains how compositors, clients and the kernel fit together.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/desktop/x11-wayland-and-hidpi-scaling/">X11, Wayland and HiDPI scaling</a><p>Why X11 looks blurry on a high-resolution laptop screen, how XWayland makes it worse, and how to run Chromium and Electron apps natively on Wayland.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#kernel-graphics-nodes-card-nodes-vs-render-nodes">Kernel Graphics Nodes: Card Nodes vs. Render Nodes</a></li><li class="l3"><a href="#drm-master-card0">DRM Master (card0)</a></li><li class="l3"><a href="#unprivileged-render-nodes-renderd128">Unprivileged Render Nodes (renderD128)</a></li><li class="l2"><a href="#kernel-mode-setting-kms-hardware-pipeline">Kernel Mode Setting (KMS) Hardware Pipeline</a></li><li class="l3"><a href="#framebuffer-drm-framebuffer">Framebuffer (drm_framebuffer)</a></li><li class="l3"><a href="#planes-drm-plane">Planes (drm_plane)</a></li><li class="l3"><a href="#crtc-cathode-ray-tube-controller">CRTC (Cathode Ray Tube Controller)</a></li><li class="l3"><a href="#encoders-and-connectors">Encoders and Connectors</a></li><li class="l2"><a href="#zero-copy-buffer-sharing-gbm-and-dma-buf">Zero-Copy Buffer Sharing: GBM and DMA-BUF</a></li><li class="l3"><a href="#generic-buffer-management-gbm">Generic Buffer Management (GBM)</a></li><li class="l3"><a href="#dma-buf-kernel-zero-copy-primitives">DMA-BUF: Kernel Zero-Copy Primitives</a></li><li class="l2"><a href="#atomic-modesetting-and-direct-scanout">Atomic Modesetting and Direct Scanout</a></li><li class="l3"><a href="#atomic-modesetting-drm-ioctl-mode-atomic-commit">Atomic Modesetting (DRM_IOCTL_MODE_ATOMIC_COMMIT)</a></li><li class="l3"><a href="#direct-scanout-optimization">Direct Scanout Optimization</a></li><li class="l2"><a href="#graphics-interfaces-compared">Graphics Interfaces compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#gpu-ring-buffer-hangs-under-rapid-drm-commits">GPU Ring Buffer Hangs under Rapid DRM Commits</a></li><li class="l3"><a href="#xwayland-hidpi-subpixel-blur">XWayland HiDPI Subpixel Blur</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

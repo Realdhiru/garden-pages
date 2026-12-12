@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nix 101 Troubleshooting Reference · garden</title>
+<meta name="description" content="Start by identifying the phase: shell/command resolution, evaluation, input fetch, derivation instantiation, build, substitution, runtime, or system activation.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/course/troubleshooting/">
+<meta property="og:title" content="Nix 101 Troubleshooting Reference">
+<meta property="og:description" content="Start by identifying the phase: shell/command resolution, evaluation, input fetch, derivation instantiation, build, substitution, runtime, or system activation.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/course/troubleshooting/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/course/">Nix 101 course</a><i>/</i><span>Nix 101 Troubleshooting Reference</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>2 min read</span></div><h1>Nix 101 Troubleshooting Reference</h1><div class="meta"><span>Tended 11 Dec 2026</span></div></header>
+<div class="prose"><p>Start by identifying the phase: shell/command resolution, evaluation, input fetch, derivation instantiation, build, substitution, runtime, or system activation. A fix for one phase may conceal rather than solve a failure in another.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Likely cause</th>
+<th>First checks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>nix</code> command missing</td>
+<td>Installation or shell initialization</td>
+<td><code>command -v nix</code>; <code>nix --version</code>; follow platform installer docs</td>
+</tr>
+<tr>
+<td><code>experimental feature 'flakes' is disabled</code></td>
+<td>Feature not enabled for invocation/client config</td>
+<td>One-command <code>--extra-experimental-features</code>; inspect <code>nix show-config</code></td>
+</tr>
+<tr>
+<td><code>&lt;nixpkgs&gt;</code> not found</td>
+<td>Missing <code>NIX_PATH</code>/channel</td>
+<td>Use locked flake input or configure lookup intentionally</td>
+</tr>
+<tr>
+<td><code>attribute ... missing</code></td>
+<td>Wrong package/output name or revision</td>
+<td><code>nix search</code>, <code>nix flake show</code>, inspect pinned nixpkgs</td>
+</tr>
+<tr>
+<td>Function called with unexpected argument</td>
+<td>Wrong function signature</td>
+<td>Inspect imported function arguments and callPackage overrides</td>
+</tr>
+<tr>
+<td>Infinite recursion</td>
+<td>A demanded value refers cyclically to itself</td>
+<td>Add narrow <code>trace</code>, inspect config/overlay dependency edges</td>
+</tr>
+<tr>
+<td>Build cannot download dependency</td>
+<td>Network fetch attempted inside builder</td>
+<td>Move fetch to fixed-output source input</td>
+</tr>
+<tr>
+<td>Header or command missing</td>
+<td>Undeclared/misclassified dependency</td>
+<td>Add dependency to proper build-platform role</td>
+</tr>
+<tr>
+<td>Script interpreter not found</td>
+<td>Hard-coded shebang</td>
+<td>Inspect shebang; ensure <code>patchShebangs</code> and interpreter input</td>
+</tr>
+<tr>
+<td>Works in shell, fails build</td>
+<td>Shell has ambient undeclared tools/files</td>
+<td>Inspect sandbox build log and derivation inputs</td>
+</tr>
+<tr>
+<td>Works locally, unavailable on teammate</td>
+<td>Unpinned input or unsupported platform</td>
+<td>Commit lock file, compare systems and Nix versions</td>
+</tr>
+<tr>
+<td>Rebuild after no apparent code change</td>
+<td>Lock/source hash/build attribute changed; output GC'd</td>
+<td>Compare flake metadata, lock diff, derivation, GC roots</td>
+</tr>
+<tr>
+<td><code>nix build</code> made no <code>result</code></td>
+<td>Used <code>--no-link</code> or result is selected differently</td>
+<td>Inspect command flags and <code>nix path-info</code></td>
+</tr>
+<tr>
+<td><code>nix run</code> cannot find executable</td>
+<td>Wrong app/package output shape</td>
+<td>Inspect <code>nix flake show</code>; define app or package convention</td>
+</tr>
+<tr>
+<td>GC did not free space</td>
+<td>Paths still reachable or filesystem accounting</td>
+<td>Inspect profiles/generations/roots before deleting references</td>
+</tr>
+<tr>
+<td>GC removed rollback version</td>
+<td>Old generation/profile was unrooted and collected</td>
+<td>Rebuild/refetch; preserve required recovery generations before GC</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="evidence-first-workflow">Evidence-first workflow</h2>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">nix</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --version</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">nix</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> show-config</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">nix</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> flake</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> show</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">nix</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> eval</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --show-trace</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> .#someOutput</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">nix</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> build</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -L</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> .#somePackage</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">nix</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> log</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /nix/store/</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x3C;</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">actual-derivatio</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">n</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">></span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">.drv</span></span>
+<span class="line"></span></code></pre><p>Use only the commands relevant to the identified phase. Redact sensitive paths or data before sharing logs. Do not disable sandboxing, delete store paths manually, or change daemon trust settings as generic troubleshooting steps.</p>
+<h2 id="connections">Connections</h2>
+<ul>
+<li><a href="/docs/nix/course/nix-build-internals/4-2-inside-the-nix-build-sandbox/" class="wikilink">4.2 Inside the Nix build sandbox</a></li>
+<li><a href="/docs/nix/course/packaging/5-6-debugging-failing-nix-builds/" class="wikilink">5.6 Debugging failing Nix builds</a></li>
+<li><a href="/docs/nix/course/nix-language/2-4-debugging-nix-with-trace-and-breakpoints/" class="wikilink">2.4 Debugging Nix with trace and breakpoints</a></li>
+<li><a href="/docs/nix/operations/generations-profiles-and-garbage-collection/" class="wikilink">Generations, profiles and garbage collection</a></li>
+<li><a href="/docs/nix/references/" class="wikilink">References</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-seedling" title="Seedling"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M12 15c0-2-1.5-4-5-4 0 2.5 1.5 4 5 4z"/></svg></span><div><a href="/docs/nix/course/packaging/5-6-debugging-failing-nix-builds/">5.6 Debugging failing Nix builds</a><p>Build with logs:</p></div></li><li><span class="stage stage-seedling" title="Seedling"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M12 15c0-2-1.5-4-5-4 0 2.5 1.5 4 5 4z"/></svg></span><div><a href="/docs/nix/course/composing-nixpkgs/6-6-nix-anti-patterns-that-bite-you-later/">6.6 Nix anti-patterns that bite you later</a><p>Importing a flake framework, adding overlays for one local package, or building abstractions before repetition exists can increase indirection without benefit.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/course/">Nix 101 course</a><p>A 68-lesson course from first commands to flakes and overlays.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/course/glossary/">Nix 101 Glossary</a><p>Definitions use the meaning intended in this course; where Nix has multiple layers, the context is stated.</p></div></li></ul></section>
+</article><div class="rail"><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 114 63 100 60 74"/><g class="leaves"><ellipse cx="49.8" cy="123.8" rx="12" ry="5.0" transform="rotate(28 49.8 123.8)"/><ellipse cx="71.9" cy="107.1" rx="14" ry="5.9" transform="rotate(-28 71.9 107.1)"/><ellipse cx="46.4" cy="90.4" rx="16" ry="6.7" transform="rotate(28 46.4 90.4)"/><ellipse cx="70.2" cy="77.8" rx="12" ry="5.0" transform="rotate(-28 70.2 77.8)"/></g><ellipse class="bud" cx="60" cy="66" rx="6" ry="10"/></g></svg><p><b>Budding</b>Taking shape.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

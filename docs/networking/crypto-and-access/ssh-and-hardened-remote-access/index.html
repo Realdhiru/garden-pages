@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SSH and hardened remote access · garden</title>
+<meta name="description" content="How SSH works, how to manage keys, and the server settings that make remote administration safe.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/crypto-and-access/ssh-and-hardened-remote-access/">
+<meta property="og:title" content="SSH and hardened remote access">
+<meta property="og:description" content="How SSH works, how to manage keys, and the server settings that make remote administration safe.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/crypto-and-access/ssh-and-hardened-remote-access/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><a href="/docs/networking/crypto-and-access/">Cryptography and remote access</a><i>/</i><span>SSH and hardened remote access</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>12 min read</span></div><h1>SSH and hardened remote access</h1><p class="lede">How SSH works, how to manage keys, and the server settings that make remote administration safe.</p><div class="meta"><span>Tended 11 Dec 2026</span></div></header>
+<div class="prose"><h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<p>Prior to the adoption of the Secure Shell (SSH) protocol, remote Unix systems were administered using cleartext utilities such as Telnet, <code>rlogin</code>, <code>rsh</code>, and FTP. These legacy protocols transmitted credentials, commands, and terminal outputs across the wire unencrypted. On local Ethernet segments or routed networks, any compromised switch, mirror port, ARP-spoofed host, or intermediate router captured root credentials and session commands in cleartext via standard packet sniffers.</p>
+<p>Even with the introduction of SSH-1 and modern OpenSSH (SSH-2), naive deployments suffer from critical operational vulnerabilities:</p>
+<ol>
+<li><strong>Password Authentication Exposure</strong>: Enabling password-based authentication (<code>PasswordAuthentication yes</code>) exposes port 22 to automated internet-wide botnets executing dictionary and brute-force credential stuffing at thousands of attempts per hour. Weak passwords guarantee eventual host compromise.</li>
+<li><strong>Direct Root Access</strong>: Permitting direct root logins (<code>PermitRootLogin yes</code>) bypasses non-repudiation and audit logging. If an attacker breaches the root credential, they immediately obtain unrestricted kernel and filesystem privileges without needing to escalate privileges from an unprivileged user context.</li>
+<li><strong>Implicit Host Key Acceptance</strong>: Naively accepting unknown host keys without fingerprint verification (blindly typing <code>yes</code> when prompted with <code>The authenticity of host ... can't be established</code>) exposes the client to Man-in-the-Middle (MitM) attacks where an intermediate router proxies the connection, steals user credentials, and injects arbitrary terminal commands.</li>
+<li><strong>Permissive Filesystem Permissions</strong>: If the user's <code>~/.ssh</code> directory or <code>authorized_keys</code> file has write permissions for other users or groups (<code>chmod 777</code> or <code>chmod 664</code>), other local accounts on a multi-user machine can modify the authorization file to inject their own public keys, achieving lateral privilege escalation.</li>
+<li><strong>Insecure Agent Forwarding</strong>: Blindly using <code>ssh -A</code> (SSH agent forwarding) forwards the client's local authentication socket to the remote server. A compromised remote server running as root can access the forwarded socket at <code>/tmp/ssh-*/agent.*</code> and authenticate to other downstream systems as the client without needing the client's private key.</li>
+</ol>
+<p>Modern administration requires cryptographically hardened configurations, strictly asymmetric key-based authentication with Ed25519, ephemeral key exchanges, centralized or declarative key management, defensive fail2ban rate-limiting, and jump-host proxying.</p>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                         TELNET VS HARDENED SSH-2                            |
++-----------------------------------------------------------------------------+
+
+[ Legacy Telnet Architecture (Port 23) ]
+  Admin Terminal ---&gt; Cleartext Network Stream ---&gt; Target Server (Shell)
+  [Vulnerability: Total exposure of passwords, root tokens, and commands]
+
+[ Hardened OpenSSH-2 Architecture (Port 22 / Custom) ]
+  Admin Terminal
+        |
+        v
+  [ SSH Transport Layer (RFC 4253) ]
+    + Ephemeral KEX: Curve25519 (ECDH) -&gt; Derives Session Symmetric Keys
+    + Host Authentication: Ed25519 Server Host Key (Validated against known_hosts)
+    + AEAD Encryption: chacha20-poly1305@openssh.com / aes256-gcm@openssh.com
+        |
+        v
+  [ SSH User Authentication Layer (RFC 4252) ]
+    + Passwords / Keyboard-Interactive: Explicitly Disabled
+    + Challenge-Response Public Key: Ed25519 Signature over Nonce
+    + Root Login: Forbidden
+        |
+        v
+  [ SSH Connection Layer (RFC 4254) ]
+    + Multiplexed Channels: PTY Sessions, Local/Remote/Dynamic SOCKS5 Forwards
+</code></pre>
+<h2 id="how-it-works">How it works</h2>
+<h3 id="ssh-protocol-architecture-and-internal-layers">SSH Protocol Architecture and Internal Layers</h3>
+<p>The SSH-2 protocol (defined in RFC 4251 through RFC 4254) is structured into three distinct modular layers operating on top of a reliable byte stream (TCP):</p>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                      SSH-2 PROTOCOL STACK ARCHITECTURE                      |
++-----------------------------------------------------------------------------+
+
+  +-------------------------------------------------------------------------+
+  |              SSH Connection Layer (RFC 4254)                            |
+  |  - Multiplexes multiple logical channels over a single encrypted tunnel |
+  |  - Interactive PTY shells (session channels)                            |
+  |  - Remote command execution (`exec`) and SFTP subsystems                |
+  |  - Port Forwarding: Local (-L), Remote/Reverse (-R), Dynamic SOCKS (-D) |
+  |  - X11 forwarding and environment variable passing                      |
+  +-------------------------------------------------------------------------+
+                                     |
+  +-------------------------------------------------------------------------+
+  |              SSH User Authentication Layer (RFC 4252)                   |
+  |  - Authenticates the client user identity to the server                 |
+  |  - Authentication mechanisms: `publickey`, `keyboard-interactive`,      |
+  |    `password`, `hostbased`                                              |
+  |  - Evaluates authorization against `~/.ssh/authorized_keys`             |
+  +-------------------------------------------------------------------------+
+                                     |
+  +-------------------------------------------------------------------------+
+  |              SSH Transport Layer (RFC 4253)                             |
+  |  - Ephemeral Key Exchange (KEX): Diffie-Hellman / Curve25519            |
+  |  - Host Authentication: Server verifies identity via Host Key           |
+  |  - Confidentiality: Symmetric bulk encryption (AES-GCM, ChaCha20)       |
+  |  - Integrity: Poly1305 or HMAC (SHA-256)                                |
+  |  - Re-keying: Transparent session key rotation per GB or hourly         |
+  +-------------------------------------------------------------------------+
+                                     |
+  +-------------------------------------------------------------------------+
+  |              Transport Layer: TCP / IP (Default Port 22)                |
+  +-------------------------------------------------------------------------+
+</code></pre>
+<h3 id="complete-step-by-step-connection-lifecycle">Complete Step-by-Step Connection Lifecycle</h3>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                   SSH-2 CONNECTION &amp; AUTHENTICATION SEQUENCE                |
++-----------------------------------------------------------------------------+
+
+Client                                                              Server
+  |                                                                   |
+  | 1. TCP 3-Way Handshake (SYN -&gt; SYN-ACK -&gt; ACK) to Port 22         |
+  | ----------------------------------------------------------------&gt; |
+  |                                                                   |
+  | 2. Protocol Version Identification Exchange                       |
+  |    &quot;SSH-2.0-OpenSSH_9.9&quot;                                          |
+  | ----------------------------------------------------------------&gt; |
+  |    &quot;SSH-2.0-OpenSSH_9.9&quot;                                          |
+  | &lt;---------------------------------------------------------------- |
+  |                                                                   |
+  | 3. Key Exchange (KEX) Initialization (`SSH_MSG_KEXINIT`)          |
+  |    - Advertises supported KEX, ciphers, MACs, compression         |
+  | &lt;===============================================================&gt; |
+  |                                                                   |
+  | 4. Ephemeral Diffie-Hellman Exchange (Curve25519)                 |
+  |    Client generates ephemeral scalar (a), sends Curve Point (A)   |
+  | ----------------------------------------------------------------&gt; |
+  |    Server generates scalar (b), computes shared secret K          |
+  |    Server signs exchange hash H with its Host Key (Ed25519)       |
+  |    Server returns: Server Public Share (B) + Host Key + Signature |
+  | &lt;---------------------------------------------------------------- |
+  |                                                                   |
+  | 5. Client Verifies Host Identity                                  |
+  |    - Computes shared secret K = a * B                             |
+  |    - Recomputes exchange hash H                                   |
+  |    - Verifies Server Signature using Host Key                     |
+  |    - Checks Host Key fingerprint against `~/.ssh/known_hosts`     |
+  |    [ Shared symmetric encryption keys &amp; MAC keys derived via HKDF]|
+  |                                                                   |
+  | === ALL SUBSEQUENT TRAFFIC IS FULLY ENCRYPTED AND AUTHENTICATED ==|
+  |                                                                   |
+  | 6. User Authentication Layer (`SSH_MSG_USERAUTH_REQUEST`)         |
+  |    Client requests `publickey` authentication with Ed25519 pubkey |
+  | ----------------------------------------------------------------&gt; |
+  |    Server checks if public key exists in `~/.ssh/authorized_keys` |
+  |    If allowed, Server sends Challenge: Random Nonce               |
+  | &lt;---------------------------------------------------------------- |
+  |    Client signs Challenge Nonce using its local Private Key       |
+  |    Client transmits Signature to Server                           |
+  | ----------------------------------------------------------------&gt; |
+  |    Server verifies Signature using stored Public Key              |
+  |    Server emits `SSH_MSG_USERAUTH_SUCCESS`                        |
+  | &lt;---------------------------------------------------------------- |
+  |                                                                   |
+  | 7. Connection Layer &amp; Channel Multiplexing                        |
+  |    Client requests session channel (`SSH_MSG_CHANNEL_OPEN`)       |
+  |    Client requests pseudo-terminal (`pty-req`) and shell (`shell`)|
+  | &lt;===============================================================&gt; |
+</code></pre>
+<h4 id="cryptographic-mechanics-of-public-key-authentication">Cryptographic Mechanics of Public Key Authentication</h4>
+<p>The client private key <strong>never</strong> leaves the local memory or disk of the client machine. The authentication process is a cryptographic challenge-response:</p>
+<ol>
+<li>The client sends a request specifying the user, service (<code>ssh-connection</code>), authentication method (<code>publickey</code>), the algorithm (<code>ssh-ed25519</code>), and the public key bits.</li>
+<li>The server searches <code>/home/&lt;user&gt;/.ssh/authorized_keys</code> for an exact match.</li>
+<li>If matched, the server generates a cryptographically random challenge string (nonce) and binds it to the unique session identifier (the exchange hash <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi></mrow><annotation encoding="application/x-tex">H</annotation></semantics></math></span> generated during KEX).</li>
+<li>The client receives the challenge, hashes it together with the session ID, signs the hash using its Ed25519 private key, and returns the resulting signature.</li>
+<li>The server uses the stored public key to verify that the signature was generated by the holder of the corresponding private key.</li>
+</ol>
+<h3 id="ssh-key-architecture-and-primitive-comparison">SSH Key Architecture and Primitive Comparison</h3>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                            SSH KEY ARCHITECTURES                            |
++-----------------------------------------------------------------------------+
+
+1. Ed25519 (Gold Standard):
+   - Algorithm: Edwards-curve Digital Signature Algorithm (EdDSA) over Curve25519.
+   - Key Size: Fixed 256-bit key length (Compact 68-character base64 public string).
+   - Speed: High performance key generation, signing, and verification.
+   - Side-Channel Immunity: Complete resistance to cache-timing attacks and side-channel 
+     leakage (constant-time execution). Does not rely on a random number generator for 
+     per-signature nonces (deterministic RFC 8032).
+
+2. RSA (Legacy / Compatibility):
+   - Key Size: 2048-bit (minimum acceptable legacy), 4096-bit (recommended if forced to use RSA).
+   - RSA keys below 2048 bits are completely insecure.
+   - Heavy computational overhead during signing and key generation. Deprecated in modern standards.
+
+3. ECDSA (NIST P-256 / P-384):
+   - Uses NIST curves. Requires true entropy for every signature; bad random number 
+     generators leak the private key immediately (e.g. Sony PS3 root key compromise).
+</code></pre>
+<h4 id="key-generation-and-local-passphrase-protection">Key Generation and Local Passphrase Protection</h4>
+<p>Always generate Ed25519 keys with a strong passphrase. OpenSSH encrypts the private key on disk using <code>bcrypt</code> key derivation function (KDF) to protect against offline dictionary attacks if the key file is stolen:</p>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Generate Ed25519 key with 100 rounds of bcrypt KDF</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ssh-keygen</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -t</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ed25519</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -a</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 100</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -C</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "admin@workstation-linux"</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -f</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ~/.ssh/id_ed25519</span></span>
+<span class="line"></span></code></pre><h4 id="filesystem-permissions-invariant">Filesystem Permissions Invariant</h4>
+<p>OpenSSH strictly verifies filesystem permissions and aborts authentication if files are writable by other users:</p>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">chmod</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 700</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ~/.ssh</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">chmod</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 600</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ~/.ssh/authorized_keys</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">chmod</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 600</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ~/.ssh/id_ed25519</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">chmod</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 644</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ~/.ssh/id_ed25519.pub</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">chmod</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 644</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ~/.ssh/known_hosts</span></span>
+<span class="line"></span></code></pre><h3 id="production-ssh-hardening-configuration-sshd-config">Production SSH Hardening Configuration (<code>sshd_config</code>)</h3>
+<p>To harden an OpenSSH daemon, configure <code>/etc/ssh/sshd_config</code> (or declarative NixOS modules) to restrict legacy algorithms, disable password authentication, and limit attack surface:</p>
+<pre data-lang="ini" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># /etc/ssh/sshd_config - Hardened Systems Standard</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Network and Port Binding</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">Port 2222</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">AddressFamily inet</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">ListenAddress 0.0.0.0</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Authentication Hardening</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">PermitRootLogin no</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">PasswordAuthentication no</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">KbdInteractiveAuthentication no</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">PermitEmptyPasswords no</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">PubkeyAuthentication yes</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">MaxAuthTries 3</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">MaxSessions 5</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">LoginGraceTime 30</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># User and Group Access Restrictions</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">AllowUsers admin devops</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Alternatively: AllowGroups ssh-admins</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Cryptographic Suite Restrictions (Disable weak ciphers and legacy KEX)</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">KexAlgorithms curve25519-sha256,curve25519-sha256@libssh.org,diffie-hellman-group16-sha512</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">MACs hmac-sha2-512-etm@openssh.com</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Forwarding and Session Limits</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">X11Forwarding no</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">AllowTcpForwarding yes</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">AllowAgentForwarding no</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">ClientAliveInterval 300</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">ClientAliveCountMax 2</span></span>
+<span class="line"></span></code></pre><h4 id="fail2ban-rate-limiting-integration">Fail2ban Rate-Limiting Integration</h4>
+<p>Fail2ban scans system authentication logs (<code>/var/log/auth.log</code> or <code>systemd-journald</code>) for repeated authentication failures and dynamically inserts ephemeral reject rules into the firewall kernel table (<code>nftables</code> or <code>iptables</code>):</p>
+<pre data-lang="ini" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># /etc/fail2ban/jail.d/sshd.local</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">[sshd]</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">enabled</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = true</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">port</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = 2222</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">mode</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = aggressive</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">filter</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = sshd</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">maxretry</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = 3</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">findtime</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = 600</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">bantime</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = 86400</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">banaction</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = nftables-multiport</span></span>
+<span class="line"></span></code></pre><h3 id="advanced-port-forwarding-and-tunnels">Advanced Port Forwarding and Tunnels</h3>
+<p>SSH connection multiplexing supports arbitrary TCP forwarding through encrypted tunnels:</p>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                            SSH PORT FORWARDING MODES                        |
++-----------------------------------------------------------------------------+
+
+1. Local Port Forwarding (-L):
+   Syntax: ssh -L [local_ip:]local_port:remote_dest_ip:remote_dest_port user@host
+   Architecture:
+     Local App ---&gt; Local Port (8080) ===[ SSH Tunnel ]===&gt; Remote Server ---&gt; DB (5432)
+   Use Case: Accessing a remote, private database bound to 127.0.0.1 on the server.
+   Command:
+     ssh -N -L 8080:127.0.0.1:5432 admin@remote.server.internal
+
+2. Remote / Reverse Port Forwarding (-R):
+   Syntax: ssh -R [remote_ip:]remote_port:local_dest_ip:local_dest_port user@host
+   Architecture:
+     Public Web ---&gt; Server Port (8080) &lt;===[ SSH Tunnel ]=== Local Web App (3000)
+   Use Case: Exposing a local development server behind NAT to a public cloud VPS.
+   Command:
+     ssh -N -R 8080:127.0.0.1:3000 admin@vps.public.ip
+
+3. Dynamic SOCKS5 Proxy (-D):
+   Syntax: ssh -D local_port user@host
+   Architecture:
+     Browser (SOCKS5 1080) ---&gt; Local Port 1080 ===[ SSH Tunnel ]===&gt; Remote Server ---&gt; Internet
+   Use Case: Routing all browser or application traffic through an encrypted proxy.
+   Command:
+     ssh -N -D 1080 admin@remote.server.internal
+</code></pre>
+<h4 id="ssh-client-configuration-ssh-config">SSH Client Configuration (<code>~/.ssh/config</code>)</h4>
+<p>Automate connection parameters, bastion traversal, and keepalives:</p>
+<pre data-lang="ini" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Workstation SSH Configuration (~/.ssh/config)</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">Host *</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    ServerAliveInterval 60</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    ServerAliveCountMax 3</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    AddKeysToAgent yes</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    IdentitiesOnly yes</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Production Host with Custom Port and Key</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">Host prod-bastion</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    HostName bastion.infrastructure.internal</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    Port 2222</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    User devops</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    IdentityFile ~/.ssh/id_ed25519_bastion</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Internal Node Traversed via Bastion Jump Host</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">Host prod-backend</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    HostName 10.0.50.25</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    User devops</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    IdentityFile ~/.ssh/id_ed25519_internal</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    ProxyJump prod-bastion</span></span>
+<span class="line"></span></code></pre><h2 id="step-by-step-practical-walkthrough-android-termux-to-nixos">Step-by-Step Practical Walkthrough: Android (Termux) to NixOS</h2>
+<p>This end-to-end runbook establishes an authenticated, hardened SSH session connecting an Android device running Termux to a NixOS target host over a Local Area Network.</p>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                   ANDROID (TERMUX) TO NIXOS SSH TOPOLOGY                    |
++-----------------------------------------------------------------------------+
+
+  [ Android Device (Termux) ]                          [ Target Host (NixOS) ]
+  IP: 192.168.1.150                                    IP: 192.168.1.100
+  OpenSSH Client                                       OpenSSH Daemon (Port 22)
+  Key: ~/.ssh/id_ed25519 ----------------------------&gt; authorized_keys
+</code></pre>
+<h3 id="phase-1-nixos-server-configuration">Phase 1: NixOS Server Configuration</h3>
+<ol>
+<li>In your NixOS configuration (<code>/etc/nixos/configuration.nix</code> or system flake), enable the OpenSSH service, enforce public key authentication, and open the firewall:<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># NixOS OpenSSH Configuration</span></span>
+<span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">services</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">openssh</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  enable</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  ports</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">22</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ];</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  settings</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    PasswordAuthentication</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> false</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    PermitRootLogin</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "no"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    KbdInteractiveAuthentication</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> false</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    AllowUsers</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"alice"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ];</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  };</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic">;</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Open SSH Port in Firewall</span></span>
+<span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">networking</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">firewall</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">allowedTCPPorts</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">22</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ]</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic">;</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Pre-provision the user account with an empty authorized keys list (or initial key)</span></span>
+<span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">users</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">users</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">alice</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  isNormalUser</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  extraGroups</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"wheel"</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "networkmanager"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ];</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  openssh</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">authorizedKeys</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">keys</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    # Public keys will be inserted here</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  ];</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic">;</span></span>
+<span class="line"></span></code></pre></li>
+<li>Test and apply the configuration safely:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> nixos-rebuild</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> test</span></span>
+<span class="line"></span></code></pre></li>
+</ol>
+<h3 id="phase-2-android-termux-client-setup-and-key-generation">Phase 2: Android (Termux) Client Setup and Key Generation</h3>
+<ol>
+<li>Launch Termux on Android and install OpenSSH:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">pkg</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> update</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> &#x26;&#x26; </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">pkg</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> install</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -y</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> openssh</span></span>
+<span class="line"></span></code></pre></li>
+<li>Generate an Ed25519 key pair with a passphrase:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ssh-keygen</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -t</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ed25519</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -a</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 100</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -C</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "termux-android"</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -f</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ~/.ssh/id_ed25519</span></span>
+<span class="line"></span></code></pre></li>
+<li>View and copy the generated public key string:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">cat</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ~/.ssh/id_ed25519.pub</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Output example:</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG1234567890abcdefghijklmnopqrstuvwxyz termux-android</span></span>
+<span class="line"></span></code></pre></li>
+</ol>
+<h3 id="phase-3-authorization-and-key-transfer">Phase 3: Authorization and Key Transfer</h3>
+<ol>
+<li>On the NixOS machine, add the Termux public key directly into your user's <code>~/.ssh/authorized_keys</code> file (for immediate testing):<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">mkdir</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -p</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ~/.ssh</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> &#x26;&#x26; </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">chmod</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 700</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ~/.ssh</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">echo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG1234567890abcdefghijklmnopqrstuvwxyz termux-android"</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> >></span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ~/.ssh/authorized_keys</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">chmod</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 600</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ~/.ssh/authorized_keys</span></span>
+<span class="line"></span></code></pre></li>
+<li>In NixOS declarative management, ensure the key is permanently recorded in your configuration:<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">users</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">users</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">alice</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">openssh</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">authorizedKeys</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">keys</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">  "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG1234567890abcdefghijklmnopqrstuvwxyz termux-android"</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">]</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic">;</span></span>
+<span class="line"></span></code></pre>Apply with <code>sudo nixos-rebuild switch</code>.</li>
+</ol>
+<h3 id="phase-4-verification-and-connection-from-termux">Phase 4: Verification and Connection from Termux</h3>
+<ol>
+<li>Find the NixOS local LAN IP address:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ip</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -brief</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> address</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> show</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Example: wlan0 UP 192.168.1.100/24</span></span>
+<span class="line"></span></code></pre></li>
+<li>On Termux, execute the connection:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ssh</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -p</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 22</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> alice@192.168.1.100</span></span>
+<span class="line"></span></code></pre></li>
+<li><strong>Host Key Verification</strong>: Termux displays the server's host key fingerprint:<pre class="code"><code>The authenticity of host '192.168.1.100 (192.168.1.100)' can't be established.
+ED25519 key fingerprint is SHA256:d8a9f...
+Are you sure you want to continue connecting (yes/no/[fingerprint])?
+</code></pre>
+Verify this fingerprint matches the output of <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> on the NixOS host before typing <code>yes</code>.</li>
+<li>Enter your private key passphrase when prompted. The interactive shell prompt opens.</li>
+</ol>
+<h2 id="trade-offs">Trade-offs</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Strategy</th>
+<th style="text-align:left">Security Level</th>
+<th style="text-align:left">Operational Complexity</th>
+<th style="text-align:left">Resistance to Brute-Force</th>
+<th style="text-align:left">Auditability &amp; Non-Repudiation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Password Authentication</strong></td>
+<td style="text-align:left">Low (Vulnerable to credential leaks and stuffing)</td>
+<td style="text-align:left">Low (No key management needed)</td>
+<td style="text-align:left">Extremely Poor (Continuous automated attack target)</td>
+<td style="text-align:left">Low (Passwords shared or forgotten)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ed25519 Key Auth + Hardened <code>sshd</code></strong></td>
+<td style="text-align:left">High (256-bit elliptic curve, mathematically unbreakable)</td>
+<td style="text-align:left">Moderate (Requires key distribution and backup)</td>
+<td style="text-align:left">Absolute (Dictionary/brute force mathematically impossible)</td>
+<td style="text-align:left">High (Every key traceable to specific device/person)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Custom Port (e.g. 2222)</strong></td>
+<td style="text-align:left">Identical to Port 22 (Security by obscurity only)</td>
+<td style="text-align:left">Low (Requires <code>-p</code> flag or SSH config alias)</td>
+<td style="text-align:left">High log noise reduction (Eliminates 98% of dumb internet scanners)</td>
+<td style="text-align:left">Unchanged</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>SSH Agent Forwarding (<code>-A</code>)</strong></td>
+<td style="text-align:left">Vulnerable to rogue root user on remote destination</td>
+<td style="text-align:left">Low (Convenient hopping across multiple servers)</td>
+<td style="text-align:left">Poor against compromised intermediate servers</td>
+<td style="text-align:left">Difficult to restrict</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>ProxyJump (<code>-J</code> / <code>ProxyJump</code>)</strong></td>
+<td style="text-align:left">High (End-to-end encrypted; intermediate node sees only ciphertext)</td>
+<td style="text-align:left">Low (Declarative configuration in <code>~/.ssh/config</code>)</td>
+<td style="text-align:left">High (Bastion host enforces strict perimeter rules)</td>
+<td style="text-align:left">High (Clean boundary isolation)</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="host-key-rotation-panic-warning-remote-host-identification-has-changed">Host Key Rotation Panic (<code>WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!</code>)</h3>
+<ul>
+<li><strong>Trap</strong>: Reinstalling the OS or rotating SSH host keys causes clients to abort connection with:<pre class="code"><code>@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @
+@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@
+IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!
+Someone could be eavesdropping on you right now (man-in-the-middle attack)!
+</code></pre>
+</li>
+<li><strong>Fix</strong>: Do not blindly delete <code>~/.ssh/known_hosts</code>. First verify physically or via out-of-band console that the server's host key actually changed. If legitimate, remove the specific stale key entry using the exact line reference:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ssh-keygen</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -R</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 192.168.1.100</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h3 id="the-ssh-connection-freeze-stale-tcp-socket-lock">The SSH Connection Freeze / Stale TCP Socket Lock</h3>
+<ul>
+<li><strong>Trap</strong>: When transitioning between networks (e.g., laptop moving from Wi-Fi to Ethernet, or router rebooting), existing SSH sessions freeze completely without terminating. Typing commands produces no output, and the terminal hangs until a TCP timeout occurs 15 minutes later.</li>
+<li><strong>Fix</strong>: Configure automated keepalives in <code>~/.ssh/config</code> on the client:<pre data-lang="ini" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">Host *</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    ServerAliveInterval 15</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    ServerAliveCountMax 3</span></span>
+<span class="line"></span></code></pre>If a freeze occurs, terminate the hung session immediately using the OpenSSH escape sequence: press <code>Enter</code>, then <code>~</code>, then <code>.</code> (<code>&lt;Enter&gt;~.</code>).</li>
+</ul>
+<h3 id="permissions-rejection-by-strictmodes">Permissions Rejection by StrictModes</h3>
+<ul>
+<li><strong>Trap</strong>: Connecting to a server with valid keys still prompts for a password or fails with <code>Permission denied (publickey)</code>.</li>
+<li><strong>Fix</strong>: Inspect the server log (<code>journalctl -u sshd -e</code> or <code>/var/log/auth.log</code>). OpenSSH's <code>StrictModes yes</code> directive rejects public key authentication if the user's home directory (<code>/home/user</code>) or <code>.ssh</code> folder is writable by group or other users (<code>chmod g+w /home/user</code>). Ensure:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">chmod</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 755</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /home/user</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">chmod</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 700</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /home/user/.ssh</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">chmod</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 600</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /home/user/.ssh/authorized_keys</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><strong>Parent Hub</strong>: <a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><strong>Reference Directory</strong>: <a href="/docs/networking/networking-glossary-and-reference/" class="wikilink">Networking glossary and reference</a></li>
+<li><strong>Cryptography Primitives</strong>: <a href="/docs/networking/crypto-and-access/cryptography-tls-and-pki/" class="wikilink">Cryptography, TLS and PKI</a></li>
+<li><strong>Mesh VPN Alternative</strong>: <a href="/docs/networking/crypto-and-access/vpns-wireguard-and-tailscale/" class="wikilink">VPNs, WireGuard and Tailscale</a></li>
+<li><strong>Declarative NixOS Configuration</strong>: <a href="/docs/networking/administration/declarative-networking-on-nixos/" class="wikilink">Declarative networking on NixOS</a></li>
+<li><strong>Linux Socket Inspection</strong>: <a href="/docs/networking/administration/linux-networking-with-iproute2-ss-and-nftables/" class="wikilink">Linux networking with iproute2, ss and nftables</a></li>
+<li><strong>Laboratory Project 4</strong>: <a href="/docs/networking/troubleshooting/hands-on-labs-1-to-8/" class="wikilink">Hands-on labs 1 to 8</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/troubleshooting/common-networking-myths/">Common networking myths</a><p>Popular beliefs about networking that are wrong, and what is true instead.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/crypto-and-access/cryptography-tls-and-pki/">Cryptography, TLS and PKI</a><p>Symmetric and public-key cryptography, the TLS handshake and how certificates establish trust.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/administration/declarative-networking-on-nixos/">Declarative networking on NixOS</a><p>Configuring network state in NixOS, and how to avoid locking yourself out of a remote machine.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/troubleshooting/hands-on-labs-1-to-8/">Hands-on labs 1 to 8</a><p>Eight practical exercises, from inspecting a local socket to capturing packets with tcpdump, with every command.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/network-attacks-and-defenses/">Network attacks and defenses</a><p>Common attack types against networks and hosts, and the controls that stop them.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/networking-glossary-and-reference/">Networking glossary and reference</a><p>Terms, standard ports, reserved address ranges, command cheat sheets and troubleshooting trees in one place.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/crypto-and-access/vpns-wireguard-and-tailscale/">VPNs, WireGuard and Tailscale</a><p>How VPNs and encrypted meshes connect machines across untrusted networks, with WireGuard and Tailscale as examples.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l2"><a href="#how-it-works">How it works</a></li><li class="l3"><a href="#ssh-protocol-architecture-and-internal-layers">SSH Protocol Architecture and Internal Layers</a></li><li class="l3"><a href="#complete-step-by-step-connection-lifecycle">Complete Step-by-Step Connection Lifecycle</a></li><li class="l3"><a href="#ssh-key-architecture-and-primitive-comparison">SSH Key Architecture and Primitive Comparison</a></li><li class="l3"><a href="#production-ssh-hardening-configuration-sshd-config">Production SSH Hardening Configuration (sshd_config)</a></li><li class="l3"><a href="#advanced-port-forwarding-and-tunnels">Advanced Port Forwarding and Tunnels</a></li><li class="l2"><a href="#step-by-step-practical-walkthrough-android-termux-to-nixos">Step-by-Step Practical Walkthrough: Android (Termux) to NixOS</a></li><li class="l3"><a href="#phase-1-nixos-server-configuration">Phase 1: NixOS Server Configuration</a></li><li class="l3"><a href="#phase-2-android-termux-client-setup-and-key-generation">Phase 2: Android (Termux) Client Setup and Key Generation</a></li><li class="l3"><a href="#phase-3-authorization-and-key-transfer">Phase 3: Authorization and Key Transfer</a></li><li class="l3"><a href="#phase-4-verification-and-connection-from-termux">Phase 4: Verification and Connection from Termux</a></li><li class="l2"><a href="#trade-offs">Trade-offs</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#host-key-rotation-panic-warning-remote-host-identification-has-changed">Host Key Rotation Panic (WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!)</a></li><li class="l3"><a href="#the-ssh-connection-freeze-stale-tcp-socket-lock">The SSH Connection Freeze / Stale TCP Socket Lock</a></li><li class="l3"><a href="#permissions-rejection-by-strictmodes">Permissions Rejection by StrictModes</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

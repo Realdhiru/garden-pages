@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IP privacy, geolocation and DDoS · garden</title>
+<meta name="description" content="What a public IP address does and does not reveal, and how denial-of-service attacks work.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/threats/ip-privacy-geolocation-and-ddos/">
+<meta property="og:title" content="IP privacy, geolocation and DDoS">
+<meta property="og:description" content="What a public IP address does and does not reveal, and how denial-of-service attacks work.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/threats/ip-privacy-geolocation-and-ddos/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><a href="/docs/networking/threats/">Threats and attacks</a><i>/</i><span>IP privacy, geolocation and DDoS</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>7 min read</span></div><h1>IP privacy, geolocation and DDoS</h1><p class="lede">What a public IP address does and does not reveal, and how denial-of-service attacks work.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/networking/">networking</a><a href="/tags/cybersecurity/">cybersecurity</a><a href="/tags/ip-privacy/">ip-privacy</a><a href="/tags/geolocation/">geolocation</a><a href="/tags/ddos/">ddos</a><a href="/tags/p2p-leaks/">p2p-leaks</a><a href="/tags/residential-security/">residential-security</a></span></div></header>
+<div class="prose"><p>In online gaming and internet culture, few technical concepts are surrounded by as much fear and misunderstanding as the public IP address. Users frequently panic after online threats (&quot;I have your IP address, you are about to be hacked and swatted&quot;). Understanding the precise mathematical and operational boundaries of what an IP address exposes—distinguishing <strong>regional ISP geolocation</strong> from <strong>confidential subscriber records</strong>—is essential for demystifying digital privacy and mitigating targeted Denial of Service attacks.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many beginners assume an IP address functions like a home street address or a master password: believing that if someone learns your IP, they can pinpoint your bedroom window on Google Maps, read your personal text messages, or remotely commandeer your webcam.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>The P2P Voice / Gaming IP Leak</strong>: An online gamer connects to a voice chat or multiplayer lobby that uses peer-to-peer (P2P) architecture rather than a centralized server. A disgruntled opponent opens Wireshark, filters for UDP traffic, extracts the player's public residential IP, and pays $5 to a commercial &quot;booter&quot; service to flood the player's home modem with 10 Gbps of UDP traffic during a tournament match.</li>
+<li><strong>The &quot;Dynamic IP as Anonymity&quot; Illusion</strong>: A user believes that rebooting their router to acquire a new dynamic IP address makes them completely anonymous online. They fail to understand that modern web trackers track users across IP rotations using <strong>Browser Fingerprinting</strong> (Canvas rendering, WebGL attributes, audio stack math, system fonts) and persistent HTTP cookies.</li>
+<li><strong>The Unwarranted Swatting Panic</strong>: A teenager receives a threatening message displaying their public IP address and city name, and panics, believing the attacker knows their physical identity. The user does not realize that public IP geolocation databases only resolve to the nearest ISP routing facility or central exchange, often 20 to 80 kilometers away from their actual home.</li>
+</ol>
+<h2 id="what-a-public-ip-exposes-vs-what-it-cannot-expose">What a Public IP Exposes vs. What It CANNOT Expose</h2>
+<p>An IP address is an addressing label stamped on an envelope so the postal system (routers) knows where to deliver response packets. It is <strong>public metadata by design</strong>.</p>
+<pre class="code"><code>Information Exposed by a Public IP Address:
+┌────────────────────────────────────────────────────────────────────────┐
+│ PUBLIC METADATA (Accessible to any server you connect to)              │
+│ - Internet Service Provider (ISP) / Autonomous System Number (ASN)     │
+│ - Reverse DNS Hostname (e.g. cpe-74-12-88-12.houston.res.rr.com)       │
+│ - Country, State/Province, and Approximate Metropolitan Region         │
+│ - Estimated Latitude/Longitude of the ISP Routing Facility (POP)       │
+└───────────────────────────────────┬────────────────────────────────────┘
+                                    │
+          STRICT LEGAL &amp; CRYPTOGRAPHIC BOUNDARY
+                                    │
+┌───────────────────────────────────┴────────────────────────────────────┐
+│ CONFIDENTIAL PRIVATE DATA (NOT accessible via IP address)               │
+│ - Physical Street Address, Apartment Number, or Building               │
+│ - Legal Name, Phone Number, or Billing Identity                        │
+│ - Files on your computer, browser history, or passwords                │
+│ - Access to cameras, microphones, or keystrokes                       │
+└────────────────────────────────────────────────────────────────────────┘
+</code></pre>
+<h3 id="the-geolocation-technical-reality">The Geolocation Technical Reality</h3>
+<p>Public IP geolocation databases (e.g. MaxMind GeoIP, IP2Location) rely on ISP registration data, BGP routing announcements, and latency triangulation:</p>
+<ul>
+<li><strong>Accuracy</strong>: At the <strong>Country level</strong>, accuracy is <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>&gt;</mo><mn>99</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">&gt;99\%</annotation></semantics></math></span>. At the <strong>City/Metropolitan level</strong>, accuracy ranges from <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>50</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">50\%</annotation></semantics></math></span> to <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>80</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">80\%</annotation></semantics></math></span>.</li>
+<li><strong>At the Street / Household Level</strong>: Accuracy is <strong>0%</strong>.</li>
+<li>An IP address typically resolves to the physical location of the ISP's <strong>Point of Presence (POP)</strong> or Central Office where fiber lines terminate, NOT your residence.</li>
+</ul>
+<h3 id="who-possesses-the-identity-link">Who Possesses the Identity Link?</h3>
+<p>Only your <strong>Internet Service Provider (ISP)</strong> maintains the internal RADIUS / DHCP connection logs linking a specific public IP address and timestamp to a physical subscriber account (billing name, credit card, and physical fiber terminal address).</p>
+<ul>
+<li>Under legal frameworks worldwide, ISPs are strictly forbidden from disclosing subscriber records to third parties without a <strong>formal court order, grand jury subpoena, or emergency law enforcement warrant</strong>.</li>
+</ul>
+<h2 id="how-ip-addresses-leak-in-daily-use">How IP Addresses Leak in Daily Use</h2>
+<p>Whenever your computer establishes a direct network socket with another machine, <strong>your public IP address is transmitted in the Layer 3 IP header</strong>:</p>
+<pre class="code"><code>Client-Server Architecture (Secure / Private)
+  Player A (Home IP: 203.0.113.10) ──┐
+                                     ├──&gt; [ Central Dedicated Game Server ]
+  Player B (Home IP: 198.51.100.80) ──┘     (Public Server IP: 142.250.1.1)
+  * Player A only talks to Server; Player B NEVER sees Player A's IP!
+
+Peer-to-Peer (P2P) Architecture (Inherent IP Leakage)
+  Player A (203.0.113.10) &lt;═════ Direct UDP Socket ═════&gt; Player B (198.51.100.80)
+  * Player B opens Wireshark and inspects UDP headers; Player A's IP is fully exposed!
+</code></pre>
+<h3 id="common-sources-of-direct-ip-exposure">Common Sources of Direct IP Exposure:</h3>
+<ol>
+<li><strong>Peer-to-Peer (P2P) Gaming &amp; Voice</strong>: Older multiplayer games (e.g. GTA Online, older Call of Duty lobbies) and unmediated VoIP protocols (early Skype) connect players directly via peer-to-peer UDP sockets to minimize server hosting costs.</li>
+<li><strong>BitTorrent File Sharing</strong>: BitTorrent swarms require peers to announce their IP and port to public trackers and DHT nodes so other peers can download chunks directly. Every IP in a torrent swarm is completely public.</li>
+<li><strong>WebRTC Leaks</strong>: Browsers executing WebRTC for video chat probe all local network adapters and STUN servers to discover candidate connection paths, sometimes leaking local LAN IPs or real WAN IPs even when basic browser HTTP proxies are active.</li>
+</ol>
+<h2 id="residential-ddos-resilience-and-triage-runbook">Residential DDoS Resilience and Triage Runbook</h2>
+<p>When a malicious actor sniffs a residential public IP address, their primary attack vector is not &quot;hacking into the computer&quot; (which is blocked by NAT and stateful firewall rules), but launching a <strong>Distributed Denial of Service (DDoS)</strong> attack.</p>
+<pre class="code"><code>Residential DDoS Attack Flow:
+  Compromised Botnet (10,000 Infected IoT Devices)
+                     │
+                     v Transmits 10–20 Gbps of Garbage UDP Traffic
+           [ Residential Cable / Fiber Line (Capacity: 300 Mbps) ]
+                     │
+         [ Saturated &amp; Jammed at ISP Exchange! ]
+                     │
+          Home Modem loses carrier synchronization;
+          Legitimate packets dropped; Internet dies!
+</code></pre>
+<h3 id="why-home-firewalls-cannot-stop-volumetric-ddos">Why Home Firewalls Cannot Stop Volumetric DDoS:</h3>
+<p>A home router firewall cannot protect against volumetric DDoS attacks because the <strong>physical bandwidth bottleneck occurs upstream in the fiber/cable line</strong>. If an attacker pushes 5 Gbps down a 300 Mbps physical pipe, the link is completely saturated at the ISP's roadside junction box before packets ever reach your router's firewall filter.</p>
+<h3 id="emergency-ddos-triage-runbook-for-home-users">Emergency DDoS Triage Runbook for Home Users:</h3>
+<h4 id="step-1-verify-the-nature-of-the-outage">Step 1: Verify the Nature of the Outage</h4>
+<ul>
+<li>Check local modem lights: Is the WAN/Optical link light flashing rapidly or showing Loss of Signal (LOS)?</li>
+<li>Log into router admin console (<code>192.168.1.1</code>) from a wired PC. If the router interface is responsive but Internet throughput is 0 Mbps with 90% packet loss, an upstream flood is occurring.</li>
+</ul>
+<h4 id="step-2-force-a-dynamic-wan-ip-change">Step 2: Force a Dynamic WAN IP Change</h4>
+<p>Most residential ISPs allocate dynamic IP addresses via DHCP:</p>
+<ol>
+<li><strong>The MAC Cloning Technique</strong>: Log into your home router's WAN settings. Locate the <strong>&quot;MAC Address Clone&quot;</strong> setting. Modify the last two characters of the WAN MAC address (e.g. from <code>04:D9:F5:AA:BB:CC</code> to <code>04:D9:F5:AA:BB:CD</code>) and click Save.</li>
+<li>The ISP's DHCP server detects a &quot;new&quot; device plugged into the optical modem and immediately issues a <strong>brand-new public IPv4 address</strong>.</li>
+<li><strong>Result</strong>: The attacker's botnet continues flooding the old IP address, but your home connection is restored instantaneously on the new IP!</li>
+</ol>
+<h4 id="step-3-hard-reboot-strategy-if-mac-cloning-is-unavailable">Step 3: Hard Reboot Strategy (If MAC Cloning is Unavailable)</h4>
+<ol>
+<li>Unplug the physical power cable from your optical fiber ONT or cable modem.</li>
+<li>Leave the device completely unpowered for <strong>4 to 8 hours</strong> (overnight).</li>
+<li>The ISP's DHCP server lease timer will expire, releasing the old flooded IP back into the ISP's general pool and assigning your modem a fresh IP upon powering back on.</li>
+</ol>
+<h2 id="identity-and-privacy-boundaries-compared">Identity &amp; Privacy Boundaries compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Identifier</th>
+<th style="text-align:left">What It Uniquely Identifies</th>
+<th style="text-align:left">Who Can Access It?</th>
+<th style="text-align:left">Persistence Across Reboots</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Public IP Address</strong></td>
+<td style="text-align:left">Approximate ISP routing region</td>
+<td style="text-align:left">Any public web server or peer</td>
+<td style="text-align:left">Dynamic (Changes periodically)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>ISP Subscriber Account</strong></td>
+<td style="text-align:left">Physical street address &amp; billing name</td>
+<td style="text-align:left">ISP Network Engineers &amp; Court Subpoenas</td>
+<td style="text-align:left">Permanent until contract cancellation</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Hardware MAC Address</strong></td>
+<td style="text-align:left">Physical network card transceiver</td>
+<td style="text-align:left">Local switch / Wi-Fi broadcast domain only</td>
+<td style="text-align:left">Hardcoded to silicon (Spoofable)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Browser Fingerprint</strong></td>
+<td style="text-align:left">Unique browser canvas/hardware math</td>
+<td style="text-align:left">Web advertising networks &amp; trackers</td>
+<td style="text-align:left">Highly persistent across IP changes</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-what-is-my-ip-google-confusion-behind-cgnat">The &quot;What is My IP&quot; Google Confusion behind CGNAT</h3>
+<ul>
+<li><strong>Symptom</strong>: You check your IP on <code>whatismyip.com</code> and see <code>198.51.100.25</code>. A friend on the same floor running the same ISP checks their IP and sees the exact same <code>198.51.100.25</code>.</li>
+<li><strong>Cause</strong>: You are both behind Carrier-Grade NAT (CGNAT). The entire apartment building or neighborhood shares a single public IP.</li>
+<li><strong>Security Implication</strong>: If an attacker attempts to DDoS your &quot;IP address&quot;, they are actually DDoSing the ISP's multi-terabit core router, which easily absorbs the flood without disrupting your individual fiber connection!</li>
+</ul>
+<h3 id="discord-and-modern-gaming-voice-safety">Discord and Modern Gaming Voice Safety</h3>
+<ul>
+<li><strong>Misconception</strong>: &quot;Never join a Discord voice call with strangers because they will pull your IP address.&quot;</li>
+<li><strong>Technical Reality</strong>: Discord, Zoom, and modern online games (e.g. Valorant, Overwatch, CS2) run exclusively on <strong>Centralized Client-Server Architecture</strong>. All audio streams and game state packets route directly to Discord/Valve servers. Other users in the channel receive audio from Discord's servers; they <strong>never receive a direct packet from your computer</strong>, making IP sniffing technically impossible through the voice app itself.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><a href="/docs/networking/addressing/ipv4-and-ipv6-addressing/" class="wikilink">IPv4 and IPv6 addressing</a></li>
+<li><a href="/docs/networking/routing/nat-pat-and-cgnat/" class="wikilink">NAT, PAT and CGNAT</a></li>
+<li><a href="/docs/networking/threats/threat-modeling-and-reconnaissance/" class="wikilink">Threat modeling and reconnaissance</a></li>
+<li><a href="/docs/networking/threats/network-attacks-and-defenses/" class="wikilink">Network attacks and defenses</a></li>
+<li><a href="/docs/networking/crypto-and-access/vpns-wireguard-and-tailscale/" class="wikilink">VPNs, WireGuard and Tailscale</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/">Firewalls and stateful filtering</a><p>How stateful firewalls track connections, and what actually decides whether a service is exposed.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/networking-glossary-and-reference/">Networking glossary and reference</a><p>Terms, standard ports, reserved address ranges, command cheat sheets and troubleshooting trees in one place.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-hierarchy-and-records/">DNS hierarchy and records</a><p>How the global DNS database is organised into zones, which servers answer for them and what each record type does.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-resolution-caching-and-security/">DNS resolution, caching and security</a><p>How a lookup is resolved step by step, where it is cached, and how DNS is attacked and protected.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/network-attacks-and-defenses/">Network attacks and defenses</a><p>Common attack types against networks and hosts, and the controls that stop them.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/threat-modeling-and-reconnaissance/">Threat modeling and reconnaissance</a><p>How to map an attack surface and think about threats the way an attacker would.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#what-a-public-ip-exposes-vs-what-it-cannot-expose">What a Public IP Exposes vs. What It CANNOT Expose</a></li><li class="l3"><a href="#the-geolocation-technical-reality">The Geolocation Technical Reality</a></li><li class="l3"><a href="#who-possesses-the-identity-link">Who Possesses the Identity Link?</a></li><li class="l2"><a href="#how-ip-addresses-leak-in-daily-use">How IP Addresses Leak in Daily Use</a></li><li class="l3"><a href="#common-sources-of-direct-ip-exposure">Common Sources of Direct IP Exposure:</a></li><li class="l2"><a href="#residential-ddos-resilience-and-triage-runbook">Residential DDoS Resilience and Triage Runbook</a></li><li class="l3"><a href="#why-home-firewalls-cannot-stop-volumetric-ddos">Why Home Firewalls Cannot Stop Volumetric DDoS:</a></li><li class="l3"><a href="#emergency-ddos-triage-runbook-for-home-users">Emergency DDoS Triage Runbook for Home Users:</a></li><li class="l2"><a href="#identity-and-privacy-boundaries-compared">Identity &amp; Privacy Boundaries compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-what-is-my-ip-google-confusion-behind-cgnat">The &quot;What is My IP&quot; Google Confusion behind CGNAT</a></li><li class="l3"><a href="#discord-and-modern-gaming-voice-safety">Discord and Modern Gaming Voice Safety</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

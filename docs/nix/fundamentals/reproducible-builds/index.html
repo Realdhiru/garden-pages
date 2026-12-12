@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reproducible builds · garden</title>
+<meta name="description" content="What reproducible means, why containers do not guarantee it, how to find sources of non-determinism and why it matters for supply-chain security.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/fundamentals/reproducible-builds/">
+<meta property="og:title" content="Reproducible builds">
+<meta property="og:description" content="What reproducible means, why containers do not guarantee it, how to find sources of non-determinism and why it matters for supply-chain security.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/fundamentals/reproducible-builds/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/fundamentals/">Nix fundamentals</a><i>/</i><span>Reproducible builds</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>9 min read</span></div><h1>Reproducible builds</h1><p class="lede">What reproducible means, why containers do not guarantee it, how to find sources of non-determinism and why it matters for supply-chain security.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/reproducibility/">reproducibility</a><a href="/tags/formal-methods/">formal-methods</a><a href="/tags/deterministic-builds/">deterministic-builds</a><a href="/tags/diffoscope/">diffoscope</a><a href="/tags/sbom/">sbom</a><a href="/tags/supply-chain/">supply-chain</a><a href="/tags/security/">security</a><a href="/tags/dellaiera/">dellaiera</a></span></div></header>
+<div class="prose"><p>Software reproducibility is not merely an operational convenience; it is a foundational pillar of software engineering science and supply chain verification. By establishing mathematical equivalence between a build specification and its realized binary artifacts across both space (different machines) and time (different compilation dates), systems can be audited, proven free from tampering, and verified without trusting centralized build vendors.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many engineers believe that using Docker containers guarantees reproducibility (&quot;I put my build inside Ubuntu Docker, so it will always build the same way forever&quot;).</p>
+<h3 id="failure-modes-in-traditional-environments">Failure Modes in Traditional Environments</h3>
+<ol>
+<li><strong>The Docker Build Drift Illusion</strong>: A Dockerfile begins with <code>FROM debian:latest</code> and executes <code>RUN apt-get update &amp;&amp; apt-get install -y gcc</code>. When built in January, GCC 12.2 is installed. When built in August, Debian updates its package index, installing GCC 12.3. The container's build environment mutates silently over time. Docker provides <strong>runtime immutability</strong> (&quot;build once, use everywhere&quot;), but offers <strong>zero build-time reproducibility</strong>.</li>
+<li><strong>The Hidden Host Environment Leak</strong>: A C/C++ project compiles fine in development, but fails or generates different checksums on CI runners because the build toolchain inadvertently reads host <code>/usr/local/include</code>, queries host <code>/proc/cpuinfo</code>, embeds the current system <code>hostname</code>, or inspects the build user's <code>UID</code>.</li>
+<li><strong>The Compromised Upstream Repository Attack (XZ Utils / SolarWinds)</strong>: In CVE-2024-3094, a sophisticated backdoor was injected into the upstream release tarball of <code>xz</code> that was absent from the public Git repository. Because downstreams consumed pre-generated release tarballs and built non-reproducible binaries, binary audits could not easily distinguish legitimate optimizations from malicious payload injection.</li>
+</ol>
+<h2 id="mathematical-formalization-of-reproducibility">Mathematical Formalization of Reproducibility</h2>
+<p>Drawing from the formal systems frameworks of Dellaiera (2024), Ivie and Thain (2018), and Dolstra (2006):</p>
+<h3 id="formal-definition-of-a-computation">Formal Definition of a Computation</h3>
+<p>A computation <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>c</mi></mrow><annotation encoding="application/x-tex">c</annotation></semantics></math></span> is a set of one or more functions:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>f</mi><mo>:</mo><mi>I</mi><mo>×</mo><mi>E</mi><mo>→</mo><mi>R</mi></mrow><annotation encoding="application/x-tex">f : I \times E \rightarrow R</annotation></semantics></math></span>$
+Where:</p>
+<ul>
+<li><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>I</mi></mrow><annotation encoding="application/x-tex">I</annotation></semantics></math></span>: Set of all possible arguments or inputs (source code, compiler flags, configurations).</li>
+<li><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>E</mi></mrow><annotation encoding="application/x-tex">E</annotation></semantics></math></span>: Set of all possible execution environments (hardware architecture, CPU instruction set, kernel version, environment variables, system clock, file ordering).</li>
+<li><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi></mrow><annotation encoding="application/x-tex">R</annotation></semantics></math></span>: Set of all possible outputs (compiled ELF binaries, libraries, diagnostic logs).</li>
+</ul>
+<pre class="code"><code>          Inputs (I) ──────┐
+                           ├───&gt; [ Computation f(I, E) ] ───&gt; Outputs (R)
+     Environment (E) ──────┘
+</code></pre>
+<h3 id="pure-vs-impure-functions-in-computer-science">Pure vs. Impure Functions in Computer Science</h3>
+<ul>
+<li><strong>Pure Function</strong>: The environment <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>E</mi></mrow><annotation encoding="application/x-tex">E</annotation></semantics></math></span> has zero influence on the transformation:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∀</mi><mi>i</mi><mo>∈</mo><mi>I</mi><mo separator="true">,</mo><mi mathvariant="normal">∀</mi><msub><mi>e</mi><mn>1</mn></msub><mo separator="true">,</mo><msub><mi>e</mi><mn>2</mn></msub><mo>∈</mo><mi>E</mi><mo>:</mo><mtext>eval</mtext><mo stretchy="false">(</mo><mi>f</mi><mo separator="true">,</mo><mi>i</mi><mo separator="true">,</mo><msub><mi>e</mi><mn>1</mn></msub><mo stretchy="false">)</mo><mo>=</mo><mtext>eval</mtext><mo stretchy="false">(</mo><mi>f</mi><mo separator="true">,</mo><mi>i</mi><mo separator="true">,</mo><msub><mi>e</mi><mn>2</mn></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\forall i \in I, \forall e_1, e_2 \in E: \text{eval}(f, i, e_1) = \text{eval}(f, i, e_2)</annotation></semantics></math></span>$</li>
+<li><strong>Impure Function</strong>: The output fluctuates based on environmental state:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∀</mi><mi>i</mi><mo>∈</mo><mi>I</mi><mo separator="true">,</mo><mi mathvariant="normal">∃</mi><msub><mi>e</mi><mn>1</mn></msub><mo separator="true">,</mo><msub><mi>e</mi><mn>2</mn></msub><mo>∈</mo><mi>E</mi><mo>:</mo><mtext>eval</mtext><mo stretchy="false">(</mo><mi>f</mi><mo separator="true">,</mo><mi>i</mi><mo separator="true">,</mo><msub><mi>e</mi><mn>1</mn></msub><mo stretchy="false">)</mo><mo mathvariant="normal">≠</mo><mtext>eval</mtext><mo stretchy="false">(</mo><mi>f</mi><mo separator="true">,</mo><mi>i</mi><mo separator="true">,</mo><msub><mi>e</mi><mn>2</mn></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\forall i \in I, \exists e_1, e_2 \in E: \text{eval}(f, i, e_1) \ne \text{eval}(f, i, e_2)</annotation></semantics></math></span>$</li>
+</ul>
+<h3 id="formal-definition-of-reproducibility">Formal Definition of Reproducibility</h3>
+<p>A computation is <strong>reproducible</strong> if and only if it produces identical outputs for any valid execution environments:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∀</mi><mi>c</mi><mo>∈</mo><mi>C</mi><mo separator="true">,</mo><mi mathvariant="normal">∀</mi><mi>i</mi><mo>∈</mo><mi>I</mi><mo separator="true">,</mo><mi mathvariant="normal">∀</mi><msub><mi>e</mi><mn>1</mn></msub><mo separator="true">,</mo><msub><mi>e</mi><mn>2</mn></msub><mo>∈</mo><mi>E</mi><mo>:</mo><mtext>eval</mtext><mo stretchy="false">(</mo><mi>c</mi><mo separator="true">,</mo><mi>i</mi><mo separator="true">,</mo><msub><mi>e</mi><mn>1</mn></msub><mo stretchy="false">)</mo><mo>=</mo><mtext>eval</mtext><mo stretchy="false">(</mo><mi>c</mi><mo separator="true">,</mo><mi>i</mi><mo separator="true">,</mo><msub><mi>e</mi><mn>2</mn></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\forall c \in C, \forall i \in I, \forall e_1, e_2 \in E: \text{eval}(c, i, e_1) = \text{eval}(c, i, e_2)</annotation></semantics></math></span>$</p>
+<h3 id="deterministic-build-condition">Deterministic Build Condition</h3>
+<p>Let <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi></mrow><annotation encoding="application/x-tex">B</annotation></semantics></math></span> be a software build process defined as <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mo>:</mo><mi>I</mi><mo>×</mo><mi>E</mi><mo>→</mo><mi>O</mi></mrow><annotation encoding="application/x-tex">B : I \times E \rightarrow O</annotation></semantics></math></span>. Then build <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi></mrow><annotation encoding="application/x-tex">B</annotation></semantics></math></span> is deterministic if its input and environment product <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>I</mi><mo>×</mo><mi>E</mi></mrow><annotation encoding="application/x-tex">I \times E</annotation></semantics></math></span> is deterministic:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Determinism</mtext><mo stretchy="false">(</mo><mi>I</mi><mo>×</mo><mi>E</mi><mo stretchy="false">)</mo><mtext>  </mtext><mo>⟹</mo><mtext>  </mtext><mtext>Determinism</mtext><mo stretchy="false">(</mo><mi>B</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{Determinism}(I \times E) \implies \text{Determinism}(B)</annotation></semantics></math></span>$</p>
+<h2 id="the-4-tier-reproducibility-taxonomy">The 4-Tier Reproducibility Taxonomy</h2>
+<p>Following Essawy et al. (2020), reproducibility is categorized into four escalating levels of experimental rigor:</p>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| The 4 Levels of Reproducibility (Essawy Taxonomy)                       |
+|                                                                         |
+| 1. Repeatability : Same team   | Same machine    | Same data &amp; code     |
+| 2. Runnability   : Same team   | Different machine | Same data &amp; code   |
+| 3. Reproducibility : Different team | Different machine | Same data &amp; code|
+| 4. Replicability : Different team | Different machine | Independent code|
++-------------------------------------------------------------------------+
+</code></pre>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Level</th>
+<th style="text-align:center">Original Researcher?</th>
+<th style="text-align:center">Original Machine?</th>
+<th style="text-align:center">Original Data/Code?</th>
+<th style="text-align:center">Independent Verification?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Repeatability</strong></td>
+<td style="text-align:center">Yes</td>
+<td style="text-align:center">Yes</td>
+<td style="text-align:center">Yes</td>
+<td style="text-align:center">No (Local trial validation)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Runnability</strong></td>
+<td style="text-align:center">Yes</td>
+<td style="text-align:center"><strong>No</strong></td>
+<td style="text-align:center">Yes</td>
+<td style="text-align:center">Partial (Portability across hosts)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Reproducibility</strong></td>
+<td style="text-align:center"><strong>No</strong></td>
+<td style="text-align:center"><strong>No</strong></td>
+<td style="text-align:center">Yes</td>
+<td style="text-align:center"><strong>Yes (Bitwise third-party validation)</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Replicability</strong></td>
+<td style="text-align:center"><strong>No</strong></td>
+<td style="text-align:center"><strong>No</strong></td>
+<td style="text-align:center"><strong>No</strong></td>
+<td style="text-align:center">Absolute (Full independent reenactment)</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="equivalence-classes-of-reproducibility">Equivalence Classes of Reproducibility</h3>
+<p>When assessing whether two build outputs are &quot;reproducible&quot;, Ivie &amp; Thain define four equivalence classes:</p>
+<ol>
+<li><strong>Same Phenomenon</strong>: Broad human-level observation matches (e.g. game renders 60fps).</li>
+<li><strong>Same Statistics</strong>: Floating-point outputs differ slightly, but distributions match.</li>
+<li><strong>Same Data</strong>: Data payloads match, but metadata (file creation timestamps) diverges.</li>
+<li><strong>Same Bits</strong>: Absolute cryptographic equality across all bytes and file headers. <strong>Nix targets Same Bits.</strong></li>
+</ol>
+<h2 id="systems-configuration-management-models-traugott-and-brown">Systems Configuration Management Models (Traugott &amp; Brown)</h2>
+<p>The degree of determinism achieved in an operating system is dictated by its configuration management paradigm (Traugott &amp; Brown 2002):</p>
+<pre class="code"><code>Time vs System State Trajectories:
+
+State ^                State ^                State ^
+      |     /                |     _...-              | ───────── Target
+      |    /                 |   /'                   | ───────── Actual
+      |   /                  |  /                     |
+      |  /                   | /                      |
+      +------------&gt; Time    +------------&gt; Time      +------------&gt; Time
+         Divergent              Convergent               Congruent
+</code></pre>
+<h3 id="divergent-systems">Divergent Systems</h3>
+<p>Uncontrolled, manual modifications (ad-hoc shell commands, manual file editing in <code>/etc</code>). Configurations continuously drift from baseline, making automated replication mathematically impossible.</p>
+<h3 id="convergent-systems-ansible-chef-puppet">Convergent Systems (Ansible, Chef, Puppet)</h3>
+<ul>
+<li>The tool executes a sequence of imperative actions to transition a machine towards a desired state.</li>
+<li><strong>The Removal Problem</strong>: If you delete a package or service definition from an Ansible playbook, running the playbook <strong>does not uninstall the package</strong>. The system administrator must author an explicit imperative teardown task.</li>
+<li><strong>Feedback Loops</strong>: Success depends on the machine's initial state, causing non-idempotent scripts to enter configuration cycles.</li>
+</ul>
+<h3 id="congruent-systems-nixos-gnu-guix">Congruent Systems (NixOS, GNU Guix)</h3>
+<ul>
+<li>The system state is defined as an immutable mathematical closure in the Nix store.</li>
+<li><strong>Compliance by Construction</strong>: Every activation rebuilds the entire system tree. If a package is removed from <code>configuration.nix</code>, its symlink disappears from the system profile during the next generation switch. No residual state leaks between deployments.</li>
+</ul>
+<h2 id="empirical-sources-of-build-non-determinism">Empirical Sources of Build Non-Determinism</h2>
+<p>In a comprehensive empirical study of over 700,000 packages across Nixpkgs revisions (Malka, Zacchiroli, and Zimmermann 2024/2025):</p>
+<ul>
+<li><strong>Build Environment Reproducibility</strong>: <strong>99.99%</strong> (Proving Nix sandboxing isolates compilers and tools near-perfectly).</li>
+<li><strong>Bitwise Output Reproducibility</strong>: <strong>69% to 91%</strong> (Showing that even in a pure environment, build code can internally inject non-determinism).</li>
+</ul>
+<h3 id="breakdown-of-output-non-determinism-causes">Breakdown of Output Non-Determinism Causes:</h3>
+<pre class="code"><code>Sources of Build Non-Determinism (Malka et al.):
+  ┌──────────────────────────────────────────────────┐
+  │  14.8%  Embedded Timestamps (__DATE__, __TIME__) │
+  ├──────────────────────────────────────────────────┤
+  │   2.2%  Embedded Environment Variables           │
+  ├──────────────────────────────────────────────────┤
+  │   2.2%  Compiler Build IDs (Random UUIDs)        │
+  ├──────────────────────────────────────────────────┤
+  │   1.3%  Host System Leaks (uname, kernel version)│
+  ├──────────────────────────────────────────────────┤
+  │  79.5%  Other (Archive ordering, random seeds)   │
+  └──────────────────────────────────────────────────┘
+</code></pre>
+<ol>
+<li><strong>Embedded Timestamps (14.8%)</strong>: Macros like <code>__DATE__</code>, <code>__TIME__</code>, or archive headers (<code>tar</code>, <code>zip</code>) embedding file modification times.</li>
+<li><strong>Filesystem Ordering</strong>: The POSIX <code>readdir(3)</code> syscall does not specify return order. Compilers aggregating object files or linkers packing archives in directory order produce non-deterministic byte layouts unless explicitly sorted (<code>tar --sort=name</code>).</li>
+<li><strong>Compiler Entropy</strong>: Compilers generating random internal symbols, padding uninitialized struct memory with garbage bytes, or embedding unique UUID build IDs.</li>
+<li><strong>Host System Leaks</strong>: Builders calling <code>uname -r</code>, reading <code>/proc/version</code>, or inspecting hardware clocks.</li>
+</ol>
+<h2 id="the-non-determinism-triage-toolchain">The Non-Determinism Triage Toolchain</h2>
+<p>To diagnose and eradicate non-determinism, Nix engineers employ a standardized remediation toolchain:</p>
+<pre class="code"><code>Diagnostic Workflow:
+  1. Build package once:        nix build .#package
+  2. Attempt rebuild:           nix build --rebuild --keep-failed .#package
+  3. Locate .check output:      /nix/store/...-package.check
+  4. Binary AST Diff:           diffoscope /nix/store/...-package /nix/store/...-package.check
+</code></pre>
+<h3 id="source-date-epoch-standard"><code>SOURCE_DATE_EPOCH</code> Standard</h3>
+<p>The global standard established by <a href="http://reproducible-builds.org" rel="noopener" class="external">reproducible-builds.org</a>. Build systems and compilers intercept requests for the current time and clamp timestamps to the integer value provided in <code>SOURCE_DATE_EPOCH</code> (Nix automatically sets this to <code>315532800</code> or the upstream Git commit timestamp).</p>
+<h3 id="libfaketime"><code>libfaketime</code></h3>
+<p>A dynamic library preloaded via <code>LD_PRELOAD</code> that intercepts system calls (<code>time(2)</code>, <code>gettimeofday(2)</code>, <code>clock_gettime(2)</code>) and returns a fixed, deterministic timestamp to stubborn proprietary compilers.</p>
+<h3 id="diffoscope"><code>diffoscope</code></h3>
+<p>The gold standard for binary diffing. Recursively unpacks archives (TAR, ZIP, ISO, Debian packages), disassembles ELF binaries via <code>objdump</code>/<code>readelf</code>, parses PDF metadata, and visually highlights byte-level and structural discrepancies.</p>
+<h2 id="software-supply-chain-security-and-standards">Software Supply Chain Security and Standards</h2>
+<h3 id="reflections-on-trusting-trust">Reflections on Trusting Trust</h3>
+<p>In his 1984 ACM Turing Award lecture, Ken Thompson demonstrated that a compromised C compiler can inject backdoors into binaries (e.g. <code>login</code>) and into the compiler itself upon recompilation, leaving zero traces in the human-readable source code. <strong>The only defense against Trusting Trust attacks is Diverse Double-Compiling (DDC) and independent reproducible verification.</strong></p>
+<h3 id="the-multi-party-verification-paradigm">The Multi-Party Verification Paradigm</h3>
+<p>Instead of trusting a single vendor's binary artifact:</p>
+<pre class="code"><code>  Source Code ───&gt; Vendor Build ─────────&gt; Binary (Hash: 806e7...)
+       │
+       ├───&gt; Independent Node 1 ──&gt; Binary (Hash: 4e14e...)
+       ├───&gt; Independent Node 2 ──&gt; Binary (Hash: 4e14e...)
+       └───&gt; Independent Node 3 ──&gt; Binary (Hash: 4e14e...)
+                                            |
+                                            v
+                 Consensus Hash: 4e14e... != Vendor Hash: 806e7...
+                             [TAMPERING DETECTED]
+</code></pre>
+<h3 id="emerging-software-standards">Emerging Software Standards</h3>
+<ol>
+<li><strong>SBOM Formats</strong>:
+<ul>
+<li><strong>SPDX</strong>: Linux Foundation standard, highly granular licensing and component compliance.</li>
+<li><strong>CycloneDX</strong>: OWASP standard, lightweight, optimized for DevSecOps and vulnerability matching.</li>
+</ul>
+</li>
+<li><strong>PURL (Package URL)</strong>: Universal standardized syntax for referencing packages across ecosystems (<code>pkg:deb/debian/curl@7.88.1</code>, <code>pkg:nix/nixpkgs/curl@8.5.0</code>).</li>
+<li><strong>SWHID (Software Heritage Persistent Identifier)</strong>: Cryptographic hash identifying source code artifacts preserved in the universal Software Heritage archive.</li>
+<li><strong>Regulatory Mandates</strong>:
+<ul>
+<li><strong>US Executive Order 14028</strong>: Mandates software supply chain security and provenance tracking for federal software vendors.</li>
+<li><strong>EU Cyber Resilience Act (CRA)</strong>: Imposes legally binding cybersecurity standards, vulnerability reporting, and mandatory machine-readable SBOMs by 2027.</li>
+</ul>
+</li>
+</ol>
+<h2 id="build-tools-compared">Build Tools compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Capability</th>
+<th style="text-align:left">Bare Compilation</th>
+<th style="text-align:left">Docker Containers</th>
+<th style="text-align:left">GNU Guix</th>
+<th style="text-align:left">Nix / NixOS</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Reproducibility in Space</strong></td>
+<td style="text-align:left">None (Host state leaks)</td>
+<td style="text-align:left">Partial (Base image drift)</td>
+<td style="text-align:left">Complete (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span> closure)</td>
+<td style="text-align:left">Complete (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span> closure)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Reproducibility in Time</strong></td>
+<td style="text-align:left">None (Clock/env drift)</td>
+<td style="text-align:left">Partial (Mutable repos)</td>
+<td style="text-align:left">Complete (Git revision pinned)</td>
+<td style="text-align:left">Complete (Flake lock pinned)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Build Isolation</strong></td>
+<td style="text-align:left">None</td>
+<td style="text-align:left">Kernel Namespaces / CGroups</td>
+<td style="text-align:left">Isolated Chroot Sandboxes</td>
+<td style="text-align:left">Isolated Chroot Sandboxes</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Runtime Overhead</strong></td>
+<td style="text-align:left">None (Native)</td>
+<td style="text-align:left">Container Engine / VM</td>
+<td style="text-align:left">None (Native execution)</td>
+<td style="text-align:left">None (Native execution)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Software Archive Fallback</strong></td>
+<td style="text-align:left">None</td>
+<td style="text-align:left">Docker Hub (Mutable)</td>
+<td style="text-align:left"><strong>Software Heritage (SWHID)</strong></td>
+<td style="text-align:left">Nix Cache Tarball Mirrors</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ecosystem Size</strong></td>
+<td style="text-align:left">Unrestricted</td>
+<td style="text-align:left">Massive</td>
+<td style="text-align:left">Free Software Only (~25k)</td>
+<td style="text-align:left">Massive (~100k+ packages)</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="assuming-pinned-flakes-mean-zero-vulnerabilities">Assuming Pinned Flakes Mean Zero Vulnerabilities</h3>
+<ul>
+<li><strong>Symptom</strong>: A production server runs a pinned <code>flake.lock</code> for two years with zero build failures, but is compromised via a known remote code execution exploit.</li>
+<li><strong>Cause</strong>: Reproducibility guarantees <strong>identical outputs</strong>, not <strong>secure outputs</strong>. Pinned dependencies guarantee that known vulnerabilities remain reliably frozen into the binary forever.</li>
+<li><strong>Fix</strong>: Establish continuous vulnerability scanning (<code>vulnix</code>, <code>grype</code>, or SBOM audit pipelines) paired with scheduled <code>nix flake update</code> staging tests.</li>
+</ul>
+<h3 id="typst-latex-pdf-creation-date-metadata-leaks">Typst / LaTeX PDF Creation Date Metadata Leaks</h3>
+<ul>
+<li><strong>Symptom</strong>: Compiling a document with Typst or LaTeX in a Nix derivation produces differing output hashes across different rebuilds (<code>nix build --rebuild</code>).</li>
+<li><strong>Cause</strong>: Document compilers inject the current compilation timestamp into PDF metadata headers (<code>CreationDate</code>, <code>ModDate</code>).</li>
+<li><strong>Fix</strong>: In Typst, explicitly disable the document creation timestamp:<pre class="code"><code>#set document(date: none)
+</code></pre>
+In LaTeX, ensure the build environment exports <code>SOURCE_DATE_EPOCH</code>.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/fundamentals/nix-mental-model/" class="wikilink">Nix Mental Model</a></li>
+<li><a href="/docs/nix/fundamentals/reference-tracking-and-closure-invariants/" class="wikilink">Reference Tracking and Closure Invariants</a></li>
+<li><a href="/docs/nix/fundamentals/content-addressing-trust-and-equivalence-classes/" class="wikilink">Content-Addressing, Trust, and Equivalence Classes</a></li>
+<li><a href="/docs/nix/fundamentals/build-dynamism-ifd-and-incremental-compilation/" class="wikilink">Build Dynamism, IFD, and Incremental Compilation</a></li>
+<li><a href="/docs/nix/packaging/packages-and-dev-environments/" class="wikilink">Packages and dev environments</a></li>
+<li><a href="/docs/nix/operations/generations-profiles-and-garbage-collection/" class="wikilink">Generations, profiles and garbage collection</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-resolution-caching-and-security/">DNS resolution, caching and security</a><p>How a lookup is resolved step by step, where it is cached, and how DNS is attacked and protected.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/foundations/ethernet-switching-and-arp/">Ethernet, switching and ARP</a><p>How frames move inside a local network and how ARP maps IP addresses to MAC addresses.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/course/getting-started/1-2-why-nix-the-numbers-that-convince-skeptical-colleagues/">1.2 Why Nix: the numbers that convince skeptical colleagues</a><p>Nix is often pitched with dramatic time or cost savings.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/course/nix-build-internals/4-6-why-nix-rebuilds-your-unchanged-package/">4.6 Why Nix rebuilds your unchanged package</a><p>Nix reuses a valid output when the expected derivation/output identity matches and the path is available locally or from a trusted cache.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/build-dynamism-ifd-and-incremental-compilation/">Build Dynamism, IFD, and Incremental Compilation</a><p>Nix plans the whole build before running it, which allows parallelism but rules out file-level incremental builds. Import from derivation and dynamic derivations work around that.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/content-addressing-trust-and-equivalence-classes/">Content-Addressing, Trust, and Equivalence Classes</a><p>Why input-addressed stores are unsafe to share between untrusted users, what content-addressing fixes, and why it has proved hard to ship.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/reference-tracking-and-closure-invariants/">Reference Tracking and Closure Invariants</a><p>Nix finds runtime dependencies by scanning outputs for store hashes. This note sets out the properties that make that safe and why a Nix store can never have dangling links.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/references/">References</a><p>Standards, kernel documentation, POSIX references and official manuals behind the Linux and Nix notes.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#failure-modes-in-traditional-environments">Failure Modes in Traditional Environments</a></li><li class="l2"><a href="#mathematical-formalization-of-reproducibility">Mathematical Formalization of Reproducibility</a></li><li class="l3"><a href="#formal-definition-of-a-computation">Formal Definition of a Computation</a></li><li class="l3"><a href="#pure-vs-impure-functions-in-computer-science">Pure vs. Impure Functions in Computer Science</a></li><li class="l3"><a href="#formal-definition-of-reproducibility">Formal Definition of Reproducibility</a></li><li class="l3"><a href="#deterministic-build-condition">Deterministic Build Condition</a></li><li class="l2"><a href="#the-4-tier-reproducibility-taxonomy">The 4-Tier Reproducibility Taxonomy</a></li><li class="l3"><a href="#equivalence-classes-of-reproducibility">Equivalence Classes of Reproducibility</a></li><li class="l2"><a href="#systems-configuration-management-models-traugott-and-brown">Systems Configuration Management Models (Traugott &amp; Brown)</a></li><li class="l3"><a href="#divergent-systems">Divergent Systems</a></li><li class="l3"><a href="#convergent-systems-ansible-chef-puppet">Convergent Systems (Ansible, Chef, Puppet)</a></li><li class="l3"><a href="#congruent-systems-nixos-gnu-guix">Congruent Systems (NixOS, GNU Guix)</a></li><li class="l2"><a href="#empirical-sources-of-build-non-determinism">Empirical Sources of Build Non-Determinism</a></li><li class="l3"><a href="#breakdown-of-output-non-determinism-causes">Breakdown of Output Non-Determinism Causes:</a></li><li class="l2"><a href="#the-non-determinism-triage-toolchain">The Non-Determinism Triage Toolchain</a></li><li class="l3"><a href="#source-date-epoch-standard">SOURCE_DATE_EPOCH Standard</a></li><li class="l3"><a href="#libfaketime">libfaketime</a></li><li class="l3"><a href="#diffoscope">diffoscope</a></li><li class="l2"><a href="#software-supply-chain-security-and-standards">Software Supply Chain Security and Standards</a></li><li class="l3"><a href="#reflections-on-trusting-trust">Reflections on Trusting Trust</a></li><li class="l3"><a href="#the-multi-party-verification-paradigm">The Multi-Party Verification Paradigm</a></li><li class="l3"><a href="#emerging-software-standards">Emerging Software Standards</a></li><li class="l2"><a href="#build-tools-compared">Build Tools compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#assuming-pinned-flakes-mean-zero-vulnerabilities">Assuming Pinned Flakes Mean Zero Vulnerabilities</a></li><li class="l3"><a href="#typst-latex-pdf-creation-date-metadata-leaks">Typst / LaTeX PDF Creation Date Metadata Leaks</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Protocol stacks and the OSI model · garden</title>
+<meta name="description" content="How layered protocols wrap data as it moves down and up the stack.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/foundations/protocol-stacks-and-the-osi-model/">
+<meta property="og:title" content="Protocol stacks and the OSI model">
+<meta property="og:description" content="How layered protocols wrap data as it moves down and up the stack.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/foundations/protocol-stacks-and-the-osi-model/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><a href="/docs/networking/foundations/">Foundations</a><i>/</i><span>Protocol stacks and the OSI model</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>7 min read</span></div><h1>Protocol stacks and the OSI model</h1><p class="lede">How layered protocols wrap data as it moves down and up the stack.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/networking/">networking</a><a href="/tags/osi-model/">osi-model</a><a href="/tags/tcp-ip/">tcp-ip</a><a href="/tags/encapsulation/">encapsulation</a><a href="/tags/packets/">packets</a><a href="/tags/frames/">frames</a><a href="/tags/latency/">latency</a><a href="/tags/bandwidth/">bandwidth</a></span></div></header>
+<div class="prose"><p>All computer networking is built on modular abstraction layers. By isolating electrical transmission from logical addressing, transport reliability, and application semantics, protocol stacks allow independent systems to exchange data across disparate hardware media. Understanding how data transforms across these layers is the foundation of network engineering and security triage.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many programmers treat the network as an unconstrained, reliable function call: invoking <code>fetch(&quot;https://api.internal/data&quot;)</code> is assumed to pass bytes directly into the remote server's memory.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>Misattributing Root-Cause Layers</strong>: A developer observes that their web application cannot reach a database and wastes hours debugging HTTP timeout headers. In reality, the database server's physical link was up, but a Layer 3 routing rule had no gateway, or a Layer 4 firewall dropped SYN packets.</li>
+<li><strong>Bufferbloat and Latency Spikes</strong>: A network administrator measures high bandwidth (e.g. 1 Gbps) and assumes gaming or voice calls will have zero latency. Under heavy file transfers, intermediate router buffers fill completely, causing queuing delay to spike from 15ms to 1200ms—destroying real-time communication despite high bandwidth.</li>
+<li><strong>Encapsulation Overhead Traps</strong>: Creating tunnels inside tunnels (e.g. Docker overlay network running inside WireGuard running over PPPoE). Each encapsulation adds headers (Ethernet + IP + UDP + WireGuard + IP + TCP), exceeding the physical MTU and triggering IP fragmentation, packet dropping, and catastrophic throughput degradation.</li>
+</ol>
+<h2 id="theoretical-models-osi-7-layer-vs-tcp-ip-4-layer">Theoretical Models: OSI 7-Layer vs. TCP/IP 4-Layer</h2>
+<p>The networking industry references two primary architectural models: the theoretical <strong>OSI 7-Layer Reference Model</strong> (ISO/IEC 7498-1) and the pragmatic <strong>TCP/IP 4-Layer Architecture</strong> (RFC 1122).</p>
+<pre class="code"><code>OSI 7-Layer Model                 TCP/IP 4-Layer Model        Protocol Data Unit (PDU)
+┌─────────────────────────┐      ┌─────────────────────────┐
+│ 7. Application Layer    │      │                         │
+├─────────────────────────┤      │                         │
+│ 6. Presentation Layer   │ ───&gt; │ 4. Application Layer    │  Data / Messages / Payload
+├─────────────────────────┤      │    (HTTP, SSH, DNS, TLS)│
+│ 5. Session Layer        │      │                         │
+├─────────────────────────┤      ├─────────────────────────┤
+│ 4. Transport Layer      │ ───&gt; │ 3. Transport Layer      │  Segments (TCP) / Datagrams (UDP)
+│    (TCP, UDP)           │      │    (End-to-End Comms)   │
+├─────────────────────────┤      ├─────────────────────────┤
+│ 3. Network Layer        │ ───&gt; │ 2. Internet Layer       │  Packets (IP, ICMP)
+│    (IP, ICMP, Routing)  │      │    (Logical Routing)    │
+├─────────────────────────┤      ├─────────────────────────┤
+│ 2. Data Link Layer      │ ───&gt; │                         │  Frames (Ethernet, Wi-Fi MAC)
+├─────────────────────────┤      │ 1. Network Interface    │
+│ 1. Physical Layer       │ ───&gt; │    (Link &amp; Physical)    │  Bits (Voltages, Light, RF)
+└─────────────────────────┘      └─────────────────────────┘
+</code></pre>
+<h3 id="detailed-functional-breakdown">Detailed Functional Breakdown:</h3>
+<h4 id="layer-7-application">Layer 7: Application</h4>
+<p>Provides network services directly to software applications. Implements domain-specific protocols: HTTP/HTTPS (web), SSH (remote shell), DNS (naming), SMTP (email).</p>
+<h4 id="layer-6-presentation">Layer 6: Presentation</h4>
+<p>Translates data between the application format and network format. Responsible for data serialization (JSON, Protobuf), character encoding (UTF-8, ASCII), and cryptographic presentation (TLS encryption/decryption).</p>
+<h4 id="layer-5-session">Layer 5: Session</h4>
+<p>Establishes, manages, and terminates dialogs between applications. Manages session checkpoints, RPC bindings, and socket connection persistence.</p>
+<h4 id="layer-4-transport">Layer 4: Transport</h4>
+<p>Provides end-to-end communication services for applications. Manages logical ports (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mtext>–</mtext><mn>65535</mn></mrow><annotation encoding="application/x-tex">0–65535</annotation></semantics></math></span>), multiplexing multiple applications onto a single IP address. Implements reliability, error checking, flow control, and congestion mitigation (TCP) or lightweight unordered transmission (UDP).</p>
+<h4 id="layer-3-network-internet">Layer 3: Network / Internet</h4>
+<p>Handles logical addressing and internetwork routing. Defines hierarchical IP addresses (IPv4, IPv6) and routes packets across multiple intermediate routers (hops) using routing protocols (BGP, OSPF).</p>
+<h4 id="layer-2-data-link">Layer 2: Data Link</h4>
+<p>Transfers data between adjacent network nodes on the same local physical network segment (broadcast domain). Encapsulates packets into frames, addresses them via 48-bit MAC addresses, and detects transmission errors via Cyclic Redundancy Checks (CRC/FCS).</p>
+<h4 id="layer-1-physical">Layer 1: Physical</h4>
+<p>Transmits unstructured raw bit streams over a physical transmission medium. Defines electrical voltage levels, optical wavelengths, radio frequency modulation (Wi-Fi 802.11), pinouts, and cable specifications (Cat6, Fiber Optic).</p>
+<h2 id="the-mechanics-of-encapsulation-and-decapsulation">The Mechanics of Encapsulation and Decapsulation</h2>
+<p>When an application transmits data, it descends the protocol stack on the sending machine (<strong>encapsulation</strong>) and ascends the stack on the receiving machine (<strong>decapsulation</strong>).</p>
+<pre class="code"><code>Sending Host                                              Receiving Host
+┌─────────────────────┐                                ┌─────────────────────┐
+│ Application Data    │                                │ Application Data    │
+└──────────┬──────────┘                                └──────────▲──────────┘
+           │ (Add Port Header)                                    │ (Strip Port Header)
+           v                                                      │
+┌──────────┬──────────┐                                ┌──────────┴──────────┐
+│ L4 (TCP) │ Data     │                                │ L4 (TCP) │ Data     │
+└──────────┬──────────┘                                └──────────▲──────────┘
+           │ (Add IP Header)                                      │ (Strip IP Header)
+           v                                                      │
+┌──────────┬──────────┬──────────┐                     ┌──────────┴──────────┬──────────┐
+│ L3 (IP)  │ L4 (TCP) │ Data     │                     │ L3 (IP)  │ L4 (TCP) │ Data     │
+└──────────┬─────────────────────┘                     └──────────▲─────────────────────┘
+           │ (Add MAC Header &amp; FCS Trailer)                       │ (Verify CRC &amp; Strip L2)
+           v                                                      │
+┌──────────┬──────────┬──────────┬──────────┬────────┐ ┌──────────┴──────────┬──────────┬──────────┬────────┐
+│ L2 (Eth) │ L3 (IP)  │ L4 (TCP) │ Data     │ L2 FCS │ │ L2 (Eth) │ L3 (IP)  │ L4 (TCP) │ Data     │ L2 FCS │
+└──────────┬─────────────────────────────────────────┘ └──────────▲─────────────────────────────────────────┘
+           │                                                      │
+           v (Transmit Bits over Wire / RF)                       │
+══════════════════════════════════════════════════════════════════╪═════════════════════════════════════════════
+</code></pre>
+<h3 id="protocol-multiplexing-and-demultiplexing">Protocol Multiplexing and Demultiplexing</h3>
+<p>How does a receiving host know which protocol to hand data to as it moves up the stack? Each layer's header contains a <strong>demultiplexing field</strong>:</p>
+<ol>
+<li><strong>Ethernet Header (<code>EtherType</code>)</strong>: A 16-bit field identifying the Layer 3 protocol:
+<ul>
+<li><code>0x0800</code> = IPv4</li>
+<li><code>0x86DD</code> = IPv6</li>
+<li><code>0x0806</code> = ARP</li>
+</ul>
+</li>
+<li><strong>IPv4 Header (<code>Protocol</code>)</strong>: An 8-bit field identifying the Layer 4 protocol:
+<ul>
+<li><code>6</code> = TCP</li>
+<li><code>17</code> = UDP</li>
+<li><code>1</code> = ICMP</li>
+</ul>
+</li>
+<li><strong>TCP/UDP Header (<code>Destination Port</code>)</strong>: A 16-bit integer identifying the target socket/application:
+<ul>
+<li><code>22</code> = SSH (<code>sshd</code>)</li>
+<li><code>80</code> = HTTP (<code>nginx</code>)</li>
+<li><code>443</code> = HTTPS</li>
+</ul>
+</li>
+</ol>
+<h2 id="transmission-physics-core-network-metrics">Transmission Physics: Core Network Metrics</h2>
+<p>Network performance is governed by strict physical constraints:</p>
+<h3 id="bandwidth-vs-throughput">Bandwidth vs. Throughput</h3>
+<ul>
+<li><strong>Bandwidth</strong>: The theoretical maximum data transfer capacity of a link (e.g. 1000 Mbps Ethernet). Governed by Shannon-Hartley channel capacity theorems.</li>
+<li><strong>Throughput</strong>: The actual quantity of usable data delivered per unit time, accounting for protocol header overhead, TCP window size limits, packet retransmissions, and network congestion.</li>
+</ul>
+<h3 id="latency-anatomy">Latency Anatomy</h3>
+<p>Total One-Way Latency (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mtext>total</mtext></msub></mrow><annotation encoding="application/x-tex">T_{\text{total}}</annotation></semantics></math></span>) is the sum of four discrete physical delays:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mtext>total</mtext></msub><mo>=</mo><msub><mi>T</mi><mtext>prop</mtext></msub><mo>+</mo><msub><mi>T</mi><mtext>trans</mtext></msub><mo>+</mo><msub><mi>T</mi><mtext>proc</mtext></msub><mo>+</mo><msub><mi>T</mi><mtext>queue</mtext></msub></mrow><annotation encoding="application/x-tex">T_{\text{total}} = T_{\text{prop}} + T_{\text{trans}} + T_{\text{proc}} + T_{\text{queue}}</annotation></semantics></math></span>$</p>
+<ol>
+<li><strong>Propagation Delay (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mtext>prop</mtext></msub></mrow><annotation encoding="application/x-tex">T_{\text{prop}}</annotation></semantics></math></span>)</strong>: Time for a signal to traverse the physical medium at the speed of light in fiber (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>200</mn><mo separator="true">,</mo><mn>000</mn><mtext> km/s</mtext></mrow><annotation encoding="application/x-tex">\approx 200,000\text{ km/s}</annotation></semantics></math></span>). Round-trip between London and New York cannot be less than <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>55</mn><mtext>ms</mtext></mrow><annotation encoding="application/x-tex">\approx 55\text{ms}</annotation></semantics></math></span> due to fundamental physics.</li>
+<li><strong>Transmission / Serialization Delay (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mtext>trans</mtext></msub></mrow><annotation encoding="application/x-tex">T_{\text{trans}}</annotation></semantics></math></span>)</strong>: Time required to push packet bits onto the wire:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mtext>trans</mtext></msub><mo>=</mo><mfrac><mtext>Packet Size (bits)</mtext><mtext>Link Bandwidth (bps)</mtext></mfrac></mrow><annotation encoding="application/x-tex">T_{\text{trans}} = \frac{\text{Packet Size (bits)}}{\text{Link Bandwidth (bps)}}</annotation></semantics></math></span>$
+Pushing a 1500-byte frame onto a 10 Mbps link takes <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.2</mn><mtext>ms</mtext></mrow><annotation encoding="application/x-tex">1.2\text{ms}</annotation></semantics></math></span>; on a 10 Gbps link it takes <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.2</mn><mi>μ</mi><mtext>s</mtext></mrow><annotation encoding="application/x-tex">1.2\mu\text{s}</annotation></semantics></math></span>.</li>
+<li><strong>Processing Delay (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mtext>proc</mtext></msub></mrow><annotation encoding="application/x-tex">T_{\text{proc}}</annotation></semantics></math></span>)</strong>: Time intermediate routers take to inspect packet headers, verify checksums, and perform route lookup table matches (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mi>μ</mi><mtext>s</mtext></mrow><annotation encoding="application/x-tex">\approx \mu\text{s}</annotation></semantics></math></span>).</li>
+<li><strong>Queuing Delay (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mtext>queue</mtext></msub></mrow><annotation encoding="application/x-tex">T_{\text{queue}}</annotation></semantics></math></span>)</strong>: Time a packet spends waiting in router buffer queues before transmission. Varies dynamically with traffic volume; primary cause of jitter.</li>
+</ol>
+<h3 id="jitter-and-packet-loss">Jitter and Packet Loss</h3>
+<ul>
+<li><strong>Jitter</strong>: The statistical variance in packet arrival intervals. High jitter degrades real-time UDP streams (VoIP audio stutter, video conferencing drops).</li>
+<li><strong>Packet Loss</strong>: Percentage of packets discarded in transit, caused almost exclusively by router buffer exhaustion during congestion or physical layer signal corruption.</li>
+</ul>
+<h3 id="duplex-modes">Duplex Modes</h3>
+<ul>
+<li><strong>Half-Duplex</strong>: Devices share a physical medium and can only transmit OR receive at one time (e.g. legacy coaxial Ethernet, standard Wi-Fi). Collisions occur if two devices transmit simultaneously, requiring collision handling (CSMA/CD on Ethernet, CSMA/CA on Wi-Fi).</li>
+<li><strong>Full-Duplex</strong>: Dedicated transmit and receive lines (e.g. Cat6 twisted pair over a switch). Simultaneous bidirectional transmission with <strong>zero collisions</strong>.</li>
+</ul>
+<h2 id="protocol-stack-layers-compared">Protocol Stack Layers compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Layer</th>
+<th style="text-align:left">Primary Protocol Data Unit</th>
+<th style="text-align:left">Addressing Scheme</th>
+<th style="text-align:left">Hardware Node</th>
+<th style="text-align:left">Key Header Overhead</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Layer 2 (Data Link)</strong></td>
+<td style="text-align:left">Frame</td>
+<td style="text-align:left">48-bit MAC Address</td>
+<td style="text-align:left">Network Switch, NIC</td>
+<td style="text-align:left">14-byte Ethernet Header + 4-byte FCS</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Layer 3 (Network)</strong></td>
+<td style="text-align:left">Packet</td>
+<td style="text-align:left">32-bit (IPv4) / 128-bit (IPv6)</td>
+<td style="text-align:left">Router, L3 Switch</td>
+<td style="text-align:left">20-byte IPv4 / 40-byte IPv6 Header</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Layer 4 (Transport)</strong></td>
+<td style="text-align:left">Segment / Datagram</td>
+<td style="text-align:left">16-bit Port Number</td>
+<td style="text-align:left">Host OS Kernel Sockets</td>
+<td style="text-align:left">20-byte TCP / 8-byte UDP Header</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Layer 7 (Application)</strong></td>
+<td style="text-align:left">Stream / Message</td>
+<td style="text-align:left">Domain Names, URIs</td>
+<td style="text-align:left">Web Server, Browser</td>
+<td style="text-align:left">Variable (HTTP headers, TLS records)</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-mtu-truncation-black-hole">The MTU Truncation &quot;Black Hole&quot;</h3>
+<ul>
+<li><strong>Symptom</strong>: An SSH terminal connection opens instantly, but running <code>ls -la</code> or viewing a large file hangs the session indefinitely without dropping the connection.</li>
+<li><strong>Cause</strong>: Small packets (TCP SYN, keystrokes) pass because they are under 100 bytes. When the server sends a large directory listing, TCP sends a full 1500-byte packet. If an intermediate tunnel (e.g. VPN or PPPoE) has an MTU of 1420 bytes and drops packets without returning an ICMP &quot;Fragmentation Needed&quot; message, the packet vanishes silently into an <strong>MTU Black Hole</strong>.</li>
+<li><strong>Fix</strong>: Enable Path MTU Discovery or enforce MSS clamping on the firewall/router:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Test with ping using Do Not Fragment (DF) flag</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ping</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -M</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> do</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -s</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1472</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1.1.1.1</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h3 id="half-duplex-auto-negotiation-mismatch">Half-Duplex Auto-Negotiation Mismatch</h3>
+<ul>
+<li><strong>Symptom</strong>: A server connected via Cat6 shows link up at 100 Mbps, but file transfers run at 100 KB/s with massive packet loss and high collision counts in <code>ip -s link</code>.</li>
+<li><strong>Cause</strong>: One side of the cable is set to auto-negotiate, while the opposing switch port is manually pinned to Full Duplex. The auto-negotiating side defaults to Half Duplex, causing continuous collision aborts during bidirectional TCP traffic.</li>
+<li><strong>Rule</strong>: Never manually lock duplex settings unless both ends are pinned identically. Always use IEEE 802.3u auto-negotiation.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><a href="/docs/networking/foundations/ethernet-switching-and-arp/" class="wikilink">Ethernet, switching and ARP</a></li>
+<li><a href="/docs/networking/addressing/ipv4-and-ipv6-addressing/" class="wikilink">IPv4 and IPv6 addressing</a></li>
+<li><a href="/docs/networking/routing/routing-gateways-and-mtu/" class="wikilink">Routing, gateways and MTU</a></li>
+<li><a href="/docs/networking/transport/tcp/" class="wikilink">TCP</a></li>
+<li><a href="/docs/networking/transport/sockets-and-ports/" class="wikilink">Sockets and ports</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-hierarchy-and-records/">DNS hierarchy and records</a><p>How the global DNS database is organised into zones, which servers answer for them and what each record type does.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-resolution-caching-and-security/">DNS resolution, caching and security</a><p>How a lookup is resolved step by step, where it is cached, and how DNS is attacked and protected.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/">Firewalls and stateful filtering</a><p>How stateful firewalls track connections, and what actually decides whether a service is exposed.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/ip-privacy-geolocation-and-ddos/">IP privacy, geolocation and DDoS</a><p>What a public IP address does and does not reveal, and how denial-of-service attacks work.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-resolution-caching-and-security/">DNS resolution, caching and security</a><p>How a lookup is resolved step by step, where it is cached, and how DNS is attacked and protected.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/foundations/ethernet-switching-and-arp/">Ethernet, switching and ARP</a><p>How frames move inside a local network and how ARP maps IP addresses to MAC addresses.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/">Firewalls and stateful filtering</a><p>How stateful firewalls track connections, and what actually decides whether a service is exposed.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/addressing/ipv4-and-ipv6-addressing/">IPv4 and IPv6 addressing</a><p>How IPv4 and IPv6 addresses are structured, assigned and shared, and why IPv4 ran out.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/foundations/network-hardware-and-vlans/">Network hardware and VLANs</a><p>The five devices inside a home router, how switches work, and how VLANs separate traffic.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/networking-glossary-and-reference/">Networking glossary and reference</a><p>Terms, standard ports, reserved address ranges, command cheat sheets and troubleshooting trees in one place.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/routing/routing-gateways-and-mtu/">Routing, gateways and MTU</a><p>How routers pick paths, what a default gateway does, and how path MTU discovery works and fails.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/transport/sockets-and-ports/">Sockets and ports</a><p>What a port really is, how the kernel delivers packets to the right process, and why binding to an interface matters.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/transport/tcp/">TCP</a><p>The handshake, sequence numbers, flow control and congestion control that make TCP a reliable byte stream.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/transport/udp/">UDP</a><p>A connectionless transport with no handshake or retransmission, and where that trade-off pays off.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#theoretical-models-osi-7-layer-vs-tcp-ip-4-layer">Theoretical Models: OSI 7-Layer vs. TCP/IP 4-Layer</a></li><li class="l3"><a href="#detailed-functional-breakdown">Detailed Functional Breakdown:</a></li><li class="l2"><a href="#the-mechanics-of-encapsulation-and-decapsulation">The Mechanics of Encapsulation and Decapsulation</a></li><li class="l3"><a href="#protocol-multiplexing-and-demultiplexing">Protocol Multiplexing and Demultiplexing</a></li><li class="l2"><a href="#transmission-physics-core-network-metrics">Transmission Physics: Core Network Metrics</a></li><li class="l3"><a href="#bandwidth-vs-throughput">Bandwidth vs. Throughput</a></li><li class="l3"><a href="#latency-anatomy">Latency Anatomy</a></li><li class="l3"><a href="#jitter-and-packet-loss">Jitter and Packet Loss</a></li><li class="l3"><a href="#duplex-modes">Duplex Modes</a></li><li class="l2"><a href="#protocol-stack-layers-compared">Protocol Stack Layers compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-mtu-truncation-black-hole">The MTU Truncation &quot;Black Hole&quot;</a></li><li class="l3"><a href="#half-duplex-auto-negotiation-mismatch">Half-Duplex Auto-Negotiation Mismatch</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

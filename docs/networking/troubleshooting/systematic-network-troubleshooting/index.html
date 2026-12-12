@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Systematic network troubleshooting · garden</title>
+<meta name="description" content="A layer-by-layer method for finding why connectivity or latency fails, instead of restarting things at random.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/troubleshooting/systematic-network-troubleshooting/">
+<meta property="og:title" content="Systematic network troubleshooting">
+<meta property="og:description" content="A layer-by-layer method for finding why connectivity or latency fails, instead of restarting things at random.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/troubleshooting/systematic-network-troubleshooting/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><a href="/docs/networking/troubleshooting/">Troubleshooting and labs</a><i>/</i><span>Systematic network troubleshooting</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>10 min read</span></div><h1>Systematic network troubleshooting</h1><p class="lede">A layer-by-layer method for finding why connectivity or latency fails, instead of restarting things at random.</p><div class="meta"><span>Tended 11 Dec 2026</span></div></header>
+<div class="prose"><h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<p>When network connectivity fails or latency degrades, naive administrators engage in random, unstructured trial-and-error: indiscriminately restarting daemons, rebooting routers, flushing firewall rules, modifying DNS resolvers, or blindly altering application code. This ad-hoc approach masks underlying root causes, introduces new bugs, extends operational downtime, and often severs administrative access.</p>
+<p>Unstructured troubleshooting introduces distinct failure modes:</p>
+<ol>
+<li><strong>Layer Confusion and False Hypotheses</strong>: Blaming application logic or DNS resolvers for failures that stem from physical interface carrier loss or broken ARP resolution; or inversely, assuming a physical link failure when an application socket is simply bound to <code>127.0.0.1</code> rather than <code>0.0.0.0</code>.</li>
+<li><strong>The Destructive Restart Anti-Pattern</strong>: Restarting daemons or rebooting machines clears ephemeral diagnostic states (such as kernel socket queue telemetry, connection tracking tables, routing caches, and transient error logs) that contain the exact smoking gun required to identify the root failure.</li>
+<li><strong>The MTU Black Hole Trap</strong>: Testing connectivity exclusively with standard ICMP <code>ping</code> packets (which default to 56/64 bytes) reports 100% reachability. Operators conclude the network path is fully healthy, yet SSH sessions freeze on large outputs and TLS handshakes terminate prematurely due to intermediate Path MTU Discovery (PMTUD) packet drops.</li>
+<li><strong>Firewall Silent Drop Blindness</strong>: Assuming a service is crashed or down because a client connection hangs indefinitely, failing to distinguish between an active TCP <code>RST</code> (service not listening or firewall reject) and a silent packet drop (<code>DROP</code> policy or network black hole).</li>
+</ol>
+<p>Professional network engineering requires a rigorous, deterministic triage methodology: structured mental models (Bottom-Up, Top-Down, Divide-and-Conquer), full-stack diagnostic tools mapped to OSI layers, and systematic root-cause decision trees.</p>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|               DIVIDE-AND-CONQUER NETWORK TRIAGE IN 10 SECONDS               |
++-----------------------------------------------------------------------------+
+
+  Test 1: ping -c 2 127.0.0.1         ---&gt; Local IP stack intact?
+              | [PASS]
+              v
+  Test 2: ping -c 2 &lt;Default Gateway&gt; ---&gt; Local Layer 2/3 link &amp; switch intact?
+              | [PASS]
+              v
+  Test 3: ping -c 2 1.1.1.1           ---&gt; WAN routing &amp; upstream ISP intact?
+              | [PASS]
+              v
+  Test 4: dig +short google.com       ---&gt; DNS resolution pipeline functional?
+              | [PASS]
+              v
+  Test 5: nc -zv &lt;Target Host&gt; &lt;Port&gt; ---&gt; Transport Layer TCP handshake accepts?
+              | [PASS]
+              v
+  Test 6: curl -Iv https://&lt;Target&gt;   ---&gt; TLS &amp; Application Layer responding?
+</code></pre>
+<h2 id="how-it-works">How it works</h2>
+<h3 id="structured-troubleshooting-methodologies">Structured Troubleshooting Methodologies</h3>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                    TROUBLESHOOTING METHODOLOGY COMPARISON                   |
++-----------------------------------------------------------------------------+
+
+1. Divide-and-Conquer (Fastest Default Approach)
+   - Technique: Tests the midpoint of the communication path (e.g., Default Gateway 
+     or Public Anycast IP 1.1.1.1).
+   - Advantage: Instantly bifurcates the failure domain: isolates whether the fault 
+     is local (internal interface, cable, LAN switch, local ARP) or external 
+     (upstream ISP, WAN routing, public DNS, remote service).
+
+2. Bottom-Up (OSI Layer 1 -&gt; Layer 7)
+   - Technique: Validates Physical link -&gt; Data Link -&gt; Network -&gt; Transport -&gt; Application.
+   - Advantage: Comprehensive and exhaustive. Best used when commissioning brand-new 
+     hardware, diagnosing physical link flaps, or after major network cabling changes.
+
+3. Top-Down (OSI Layer 7 -&gt; Layer 1)
+   - Technique: Begins at the Application Layer (`curl`, `openssl`) and works downward.
+   - Advantage: Best used when a previously stable system suddenly reports application 
+     errors (HTTP 502, 504, TLS certificate expiry), avoiding unnecessary cable/hardware checks.
+</code></pre>
+<h3 id="the-full-stack-diagnostic-toolchain">The Full-Stack Diagnostic Toolchain</h3>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                     OSI LAYER DIAGNOSTIC TOOLCHAIN MAP                      |
++-----------------------------------------------------------------------------+
+
+  OSI Layer              Primary Diagnostic Utilities       Key Metric / Artifact
+  ---------------------  ---------------------------------  ---------------------
+  L1: Physical           ethtool, dmesg, ip link            Speed, Duplex, Link Carrier
+  L2: Data Link          ip link, ip neigh, bridge, brctl   MAC binding, ARP/ND cache, VLANs
+  L3: Network            ip addr, ip route, ping, traceroute IP address, Gateway, ICMP, MTU
+  L4: Transport          ss, nc (netcat), nmap              Open sockets, TCP SYN, Port state
+  L7: Application        curl, dig, openssl s_client        HTTP status, DNS records, TLS certs
+  Full-Stack Observability tcpdump, wireshark, tshark         Raw PCAP packets &amp; frame dissection
+</code></pre>
+<h4 id="layer-1-and-2-link-state-driver-telemetry-and-arp-cache">Layer 1 &amp; 2: Link State, Driver Telemetry, and ARP Cache</h4>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Verify physical carrier detect and link status</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ip</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> link</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> show</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> eth0</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Expected output contains: state UP (or NO-CARRIER if cable unplugged)</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Inspect link speed, duplex negotiation, and auto-negotiation status</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ethtool</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> eth0</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Output check: "Speed: 1000Mb/s", "Duplex: Full", "Link detected: yes"</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Check kernel ring buffer for link flapping or hardware driver crashes</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> dmesg</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -T</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> |</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> grep</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -E</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "eth0|link up|link down"</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Inspect local Layer 2 ARP cache mapping IP to MAC</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ip</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> neigh</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> show</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> dev</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> eth0</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># State check: REACHABLE (healthy), STALE (idle), FAILED (no ARP response)</span></span>
+<span class="line"></span></code></pre><h4 id="layer-3-routing-path-discovery-and-mtu-path-analysis">Layer 3: Routing, Path Discovery, and MTU Path Analysis</h4>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Verify local IP assignment</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ip</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -brief</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> addr</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> show</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Verify kernel routing table and default gateway existence</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ip</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> route</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> show</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Test basic ICMP reachability and measure Round-Trip Time (RTT)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ping</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -c</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 4</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 192.168.1.1</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Modern interactive path and packet loss diagnostics (MTR combines ping + traceroute)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">mtr</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -rwzc</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 50</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1.1.1.1</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Output reveals exact intermediate router hop where packet loss or latency spikes occur</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Detect MTU Black Holes by probing with Don't Fragment (DF) bit set</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ping</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -M</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> do</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -s</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1472</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -c</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 2</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1.1.1.1</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Note: 1472 payload + 20 bytes IP header + 8 bytes ICMP header = 1500 bytes MTU.</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># If packet fails with "Frag needed and DF set", Path MTU is smaller than 1500!</span></span>
+<span class="line"></span></code></pre><h4 id="layer-4-socket-states-and-port-reachability">Layer 4: Socket States and Port Reachability</h4>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Verify if application process is actively listening on target port</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ss</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -tulpn</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> |</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> grep</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ':80'</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Test if remote TCP port accepts connections (SYN handshake probe)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">nc</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -zvw</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 3</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 192.168.1.100</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 22</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Output: "Connection to 192.168.1.100 22 port [tcp/ssh] succeeded!"</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Probe UDP service reachability</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">nc</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -zvuw</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 3</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 192.168.1.100</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 53</span></span>
+<span class="line"></span></code></pre><h4 id="layer-7-dns-http-and-tls-handshake-diagnostics">Layer 7: DNS, HTTP, and TLS Handshake Diagnostics</h4>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Query DNS resolution pipeline directly against specific nameserver</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">dig</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> @1.1.1.1</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> api.example.com</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> +trace</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> +nocmd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> +noall</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> +answer</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Trace end-to-end HTTP request with detailed timing breakdown</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">curl</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -Iv</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> https://api.example.com/health</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> \</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">  -w</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "DNS: %{time_namelookup}s | Connect: %{time_connect}s | TLS: %{time_appconnect}s | Total: %{time_total}s\n"</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Validate TLS certificate chain, cipher suite, and handshake directly</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">openssl</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> s_client</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -connect</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> api.example.com:443</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -servername</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> api.example.com</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -showcerts</span></span>
+<span class="line"></span></code></pre><h4 id="full-stack-observability-packet-capture-with-tcpdump">Full-Stack Observability: Packet Capture with <code>tcpdump</code></h4>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Capture and display HTTP or DNS traffic on interface eth0</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tcpdump</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -i</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> eth0</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -nn</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -v</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "port 53 or port 80"</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Capture full packets (-s 0) to a binary file for Wireshark analysis</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tcpdump</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -i</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> eth0</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -s</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 0</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -w</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /tmp/network_dump.pcap</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "host 192.168.1.100 and tcp port 443"</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Filter packets showing only TCP SYN packets (Connection attempts)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tcpdump</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -i</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> eth0</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "tcp[tcpflags] &#x26; (tcp-syn) != 0 and tcp[tcpflags] &#x26; (tcp-ack) == 0"</span></span>
+<span class="line"></span></code></pre><h3 id="the-systematic-decision-tree-cannot-connect-to-service">The Systematic Decision Tree: &quot;Cannot Connect to Service&quot;</h3>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|              SYSTEMATIC &quot;CANNOT CONNECT TO SERVICE&quot; DECISION TREE           |
++-----------------------------------------------------------------------------+
+
+  [ Start: Client reports connection failure to service ]
+                     |
+                     v
+  [ Step 1: Does Client Have Physical Carrier? ] 
+  Run: `ip link show`
+  +---&gt; State DOWN / NO-CARRIER: Check cable, Wi-Fi SSID, switch port, SFP optical link.
+  +---&gt; State UP: Proceed to Step 2.
+                     |
+                     v
+  [ Step 2: Does Client Have a Valid Layer 3 IP? ]
+  Run: `ip addr show`
+  +---&gt; No IP / 169.254.x.x (APIPA): DHCP failure, lease pool exhausted, VLAN unassigned.
+  +---&gt; Valid IP (e.g. 192.168.1.50/24): Proceed to Step 3.
+                     |
+                     v
+  [ Step 3: Can Client Reach Default Gateway? ]
+  Run: `ping -c 2 &lt;Gateway_IP&gt;`
+  +---&gt; FAILS: Check `ip route`, ARP table (`ip neigh`), Layer 2 switch VLAN isolation.
+  +---&gt; PASSES: Proceed to Step 4.
+                     |
+                     v
+  [ Step 4: Can Client Reach Public Anycast IP? ]
+  Run: `ping -c 2 1.1.1.1`
+  +---&gt; FAILS: WAN link down, ISP outage, upstream NAT failure, default route missing.
+  +---&gt; PASSES: Proceed to Step 5.
+                     |
+                     v
+  [ Step 5: Can Client Resolve Hostname via DNS? ]
+  Run: `dig +short target.example.com`
+  +---&gt; FAILS (NXDOMAIN / SERVFAIL / Timeout): Inspect `/etc/resolv.conf`, test upstream DNS.
+  +---&gt; PASSES (Returns Valid Target IP): Proceed to Step 6.
+                     |
+                     v
+  [ Step 6: Can Client Complete TCP Handshake with Target Port? ]
+  Run: `nc -zvw 3 &lt;Target_IP&gt; &lt;Port&gt;`
+  +---&gt; FAILS with &quot;Connection Timed Out&quot;: Firewall DROP rule along the path or black hole.
+  +---&gt; FAILS with &quot;Connection Refused&quot;: Packet reached host, but NO daemon listening (or REJECT).
+  +---&gt; PASSES: Proceed to Step 7.
+                     |
+                     v
+  [ Step 7: On Target Host: Is the Daemon Actively Listening? ]
+  Run: `ss -tulpn | grep :&lt;Port&gt;`
+  +---&gt; NOT LISTENING: Daemon crashed, not started, or bound to wrong interface (127.0.0.1 vs 0.0.0.0).
+  +---&gt; LISTENING: Check local host firewall (`nft list ruleset`, `iptables -L`). Proceed to Step 8.
+                     |
+                     v
+  [ Step 8: Is TLS Handshake Successful (If HTTPS)? ]
+  Run: `openssl s_client -connect &lt;Target_IP&gt;:443 -servername target.example.com`
+  +---&gt; FAILS: Expired certificate, hostname mismatch, unsupported TLS cipher/version.
+  +---&gt; PASSES: Proceed to Step 9.
+                     |
+                     v
+  [ Step 9: Is Application Layer Protocol Functioning? ]
+  Run: `curl -Iv https://target.example.com/`
+  +---&gt; HTTP 502/504: Reverse proxy running, but upstream application backend crashed/unreachable.
+  +---&gt; HTTP 403: Application authorization error / IP whitelist restriction.
+  +---&gt; HTTP 200 OK: Full Stack 100% Operational! Root cause was client browser/cache issue.
+</code></pre>
+<h3 id="diagnosing-path-mtu-black-holes-and-routing-loops">Diagnosing Path MTU Black Holes and Routing Loops</h3>
+<h4 id="the-mtu-black-hole-trap">The MTU Black Hole Trap</h4>
+<ol>
+<li><strong>Cause</strong>: When a client sends a 1500-byte TCP packet through a tunnel (VPN, PPPoE, VXLAN), the encapsulating router must fragment the packet. If the client set the Don't Fragment (<code>DF</code>) bit, the router drops the packet and emits an ICMP Type 3 Code 4 (<code>Fragmentation Needed and DF set</code>) message containing the next-hop MTU.</li>
+<li><strong>Failure Mode</strong>: If an intermediate corporate firewall naively drops all ICMP traffic, the sending host never receives the MTU notification. The sender retransmits the large packet indefinitely until the TCP connection times out.</li>
+<li><strong>Diagnostic Test</strong>:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Test path with varying packet sizes</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ping</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -M</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> do</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -s</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1400</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> target.com</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">   # Passes</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ping</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -M</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> do</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -s</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1472</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> target.com</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">   # Hangs or drops!</span></span>
+<span class="line"></span></code></pre></li>
+<li><strong>Resolution</strong>: Clamp TCP MSS at the firewall/router boundary:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">nft</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> add</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> rule</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> inet</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> filter</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> forward</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tcp</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> flags</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> syn</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tcp</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> option</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> maxseg</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> size</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> set</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> rt</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> mtu</span></span>
+<span class="line"></span></code></pre></li>
+</ol>
+<h4 id="routing-loops-ttl-expiration">Routing Loops (TTL Expiration)</h4>
+<ol>
+<li><strong>Cause</strong>: Misconfigured static routes or BGP route flapping where Router A routes <code>10.0.0.0/8</code> to Router B, while Router B routes <code>10.0.0.0/8</code> back to Router A.</li>
+<li><strong>Symptom</strong>: Ping outputs <code>From 192.168.1.1 icmp_seq=1 Time to live exceeded</code>.</li>
+<li><strong>Diagnostic</strong>: Run <code>traceroute -n &lt;target_ip&gt;</code>. Output alternates endlessly between two intermediate router IPs:<pre class="code"><code>4  10.20.1.1  0.812 ms
+5  10.20.1.2  1.124 ms
+6  10.20.1.1  1.450 ms
+7  10.20.1.2  1.890 ms
+</code></pre>
+</li>
+<li><strong>Resolution</strong>: Inspect routing table metrics and remove the circular next-hop definition on the offending router.</li>
+</ol>
+<h2 id="trade-offs">Trade-offs</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Diagnostic Approach</th>
+<th style="text-align:left">Time to Isolate Failure</th>
+<th style="text-align:left">Depth of Visibility</th>
+<th style="text-align:left">Resource Footprint</th>
+<th style="text-align:left">Skill Requirement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Random Service Restarting</strong></td>
+<td style="text-align:left">Unpredictable (Often worsens state)</td>
+<td style="text-align:left">Zero (Destroys ephemeral evidence)</td>
+<td style="text-align:left">High (Disrupts active users)</td>
+<td style="text-align:left">Low</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Divide-and-Conquer Ping/DNS/Port Triage</strong></td>
+<td style="text-align:left">Seconds (&lt;10s)</td>
+<td style="text-align:left">Moderate (Pinpoints failed layer/domain)</td>
+<td style="text-align:left">Zero (Negligible ICMP/TCP probe)</td>
+<td style="text-align:left">Moderate</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Bottom-Up OSI Layer Audit</strong></td>
+<td style="text-align:left">5-15 Minutes</td>
+<td style="text-align:left">High (Complete physical &amp; link verification)</td>
+<td style="text-align:left">Low</td>
+<td style="text-align:left">High</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Full Packet Capture (<code>tcpdump</code> / Wireshark)</strong></td>
+<td style="text-align:left">15-60 Minutes</td>
+<td style="text-align:left">Maximum (Bit-level dissection of wire bytes)</td>
+<td style="text-align:left">High (Requires capture storage &amp; analysis)</td>
+<td style="text-align:left">Expert</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-systemd-resolved-stub-resolver-latency-trap">The <code>systemd-resolved</code> Stub Resolver Latency Trap</h3>
+<ul>
+<li><strong>Trap</strong>: Applications report intermittent 5-second DNS delays. <code>/etc/resolv.conf</code> points to the local <code>systemd-resolved</code> stub resolver <code>127.0.0.53</code>. When upstream corporate VPNs inject auxiliary nameservers, <code>systemd-resolved</code> queries nameservers in parallel with complex fallback heuristics, triggering sporadic timeouts on internal domains.</li>
+<li><strong>Fix</strong>: Query the resolver state directly using <code>resolvectl status</code>. Test upstream DNS directly using <code>dig @&lt;server_ip&gt; domain.com</code>. If <code>systemd-resolved</code> is flapping, bypass the stub by pointing <code>/etc/resolv.conf</code> directly to reliable upstream nameservers or configuring strict split-DNS routing domains in <code>/etc/systemd/resolved.conf</code>.</li>
+</ul>
+<h3 id="firewall-silent-drop-vs-explicit-reject-diagnostic-ambiguity">Firewall Silent Drop vs Explicit Reject Diagnostic Ambiguity</h3>
+<ul>
+<li><strong>Trap</strong>: Running <code>nc -zvw 5 target 8080</code> hangs for 30 seconds before printing <code>Operation timed out</code>. Running the same command on port 8081 immediately returns <code>Connection refused</code>.</li>
+<li><strong>Diagnosis</strong>:
+<ul>
+<li><code>Operation timed out</code>: Packet hit a firewall with a <code>DROP</code> policy or was swallowed by an intermediate black-hole router. No packet was returned.</li>
+<li><code>Connection refused</code>: The packet successfully reached the destination host, the firewall permitted it, but no daemon was listening on port 8081 (the kernel emitted a TCP <code>RST</code>), OR a firewall rule explicitly executed <code>reject with tcp reset</code>.</li>
+</ul>
+</li>
+</ul>
+<h3 id="asymmetric-routing-breaking-stateful-connection-tracking">Asymmetric Routing Breaking Stateful Connection Tracking</h3>
+<ul>
+<li><strong>Trap</strong>: Outbound client traffic routes via Gateway A (<code>eth0</code>), but inbound response traffic returns via Gateway B (<code>eth1</code>). The firewall on Gateway B has no record of the initial TCP <code>SYN</code> in its <code>conntrack</code> table, classifies the response as an invalid packet, and drops it.</li>
+<li><strong>Fix</strong>: Ensure symmetric routing using policy-based routing tables (<code>ip rule</code> and <code>ip route</code>) or configure source NAT (SNAT) on Gateway A so the server is forced to return traffic directly to Gateway A's IP address.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><strong>Parent Hub</strong>: <a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><strong>Reference Directory</strong>: <a href="/docs/networking/networking-glossary-and-reference/" class="wikilink">Networking glossary and reference</a></li>
+<li><strong>Linux Core Administration</strong>: <a href="/docs/networking/administration/linux-networking-with-iproute2-ss-and-nftables/" class="wikilink">Linux networking with iproute2, ss and nftables</a></li>
+<li><strong>Packet Routing &amp; MTU</strong>: <a href="/docs/networking/routing/routing-gateways-and-mtu/" class="wikilink">Routing, gateways and MTU</a></li>
+<li><strong>Stateful Firewalls</strong>: <a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/" class="wikilink">Firewalls and stateful filtering</a></li>
+<li><strong>Practical Laboratory Execution</strong>: <a href="/docs/networking/troubleshooting/hands-on-labs-1-to-8/" class="wikilink">Hands-on labs 1 to 8</a></li>
+<li><strong>Common Misconceptions Debunked</strong>: <a href="/docs/networking/troubleshooting/common-networking-myths/" class="wikilink">Common networking myths</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/troubleshooting/common-networking-myths/">Common networking myths</a><p>Popular beliefs about networking that are wrong, and what is true instead.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/troubleshooting/hands-on-labs-1-to-8/">Hands-on labs 1 to 8</a><p>Eight practical exercises, from inspecting a local socket to capturing packets with tcpdump, with every command.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/administration/linux-networking-with-iproute2-ss-and-nftables/">Linux networking with iproute2, ss and nftables</a><p>The modern netlink tools that replace ifconfig and netstat, and how to use them to inspect and change network state.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l2"><a href="#how-it-works">How it works</a></li><li class="l3"><a href="#structured-troubleshooting-methodologies">Structured Troubleshooting Methodologies</a></li><li class="l3"><a href="#the-full-stack-diagnostic-toolchain">The Full-Stack Diagnostic Toolchain</a></li><li class="l3"><a href="#the-systematic-decision-tree-cannot-connect-to-service">The Systematic Decision Tree: &quot;Cannot Connect to Service&quot;</a></li><li class="l3"><a href="#diagnosing-path-mtu-black-holes-and-routing-loops">Diagnosing Path MTU Black Holes and Routing Loops</a></li><li class="l2"><a href="#trade-offs">Trade-offs</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-systemd-resolved-stub-resolver-latency-trap">The systemd-resolved Stub Resolver Latency Trap</a></li><li class="l3"><a href="#firewall-silent-drop-vs-explicit-reject-diagnostic-ambiguity">Firewall Silent Drop vs Explicit Reject Diagnostic Ambiguity</a></li><li class="l3"><a href="#asymmetric-routing-breaking-stateful-connection-tracking">Asymmetric Routing Breaking Stateful Connection Tracking</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

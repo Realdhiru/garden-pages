@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Common networking myths · garden</title>
+<meta name="description" content="Popular beliefs about networking that are wrong, and what is true instead.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/troubleshooting/common-networking-myths/">
+<meta property="og:title" content="Common networking myths">
+<meta property="og:description" content="Popular beliefs about networking that are wrong, and what is true instead.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/troubleshooting/common-networking-myths/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><a href="/docs/networking/troubleshooting/">Troubleshooting and labs</a><i>/</i><span>Common networking myths</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>13 min read</span></div><h1>Common networking myths</h1><p class="lede">Popular beliefs about networking that are wrong, and what is true instead.</p><div class="meta"><span>Tended 11 Dec 2026</span></div></header>
+<div class="prose"><h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<p>Networking and systems administration are filled with persistent myths, folk wisdom, and marketing half-truths. When engineers make architectural, security, or debugging decisions based on these misconceptions, the result is degraded performance, false senses of security, broken diagnostic workflows, and critical security vulnerabilities.</p>
+<p>Relying on common networking misconceptions leads to distinct structural failures:</p>
+<ol>
+<li><strong>Security by Obscurity Fallacy</strong>: Assuming that non-standard ports or disabled ICMP echo responses make a server &quot;invisible&quot; to attackers, while leaving underlying software unhardened and unmonitored.</li>
+<li><strong>False Privacy Expectations</strong>: Believing that commercial VPNs or HTTPS connections protect against all forms of online tracking, while ignoring browser fingerprinting, TLS SNI leakage, and application-level identity tokens.</li>
+<li><strong>Operational Protocol Breakage</strong>: Blindly disabling ICMP or misconfiguring firewall filtering rules, which breaks Path MTU Discovery (PMTUD) and causes mysterious connection hangs on high-throughput transfers.</li>
+<li><strong>Faulty Diagnostic Models</strong>: Treating Layer 2 switches and Layer 3 routers interchangeably, or confusing loopback kernel memory processing with physical network interface controller (NIC) traversal.</li>
+</ol>
+<p>This document rigorously debunks the 13 most prevalent networking misconceptions using first-principles protocol mechanics, packet-level traces, RFC standards, and mathematical realities.</p>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|               COMMON NETWORKING MISCONCEPTIONS AT A GLANCE                  |
++-----------------------------------------------------------------------------+
+
+  #1  IP Geolocation vs Physical Truth   #8  Firewall Header vs Payload Inspection
+  #2  Non-Standard Port Obscurity        #9  IPv6 Architectural Paradigm Shift
+  #3  Commercial VPN &quot;Anonymity&quot; Fallacy #10 Switches (L2) vs Routers (L3)
+  #4  HTTPS Encryption Scope &amp; SNI Leak  #11 The Loopback (lo) Memory Invariant
+  #5  Closed vs Filtered Ports           #12 SSH Long Passwords vs Public Keys
+  #6  Private IPs and the NAT Myth       #13 Disabling ICMP Ping (The PMTUD Trap)
+  #7  Ping: ICMP vs Transport Protocols
+</code></pre>
+<h2 id="technical-debunking-of-the-13-core-misconceptions">Technical Debunking of the 13 Core Misconceptions</h2>
+<h3 id="misconception-1-an-ip-address-reveals-your-exact-physical-street-address">Misconception 1: &quot;An IP address reveals your exact physical street address.&quot;</h3>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                     IP GEOLOCATION REALITY VS FICTION                       |
++-----------------------------------------------------------------------------+
+
+[ Fiction ]
+  IP Address: 203.0.113.45 ===&gt; Street Address: 742 Evergreen Terrace (Bathroom window)
+
+[ Reality ]
+  IP Address: 203.0.113.45 
+            |
+            v
+  [ Upstream ISP Regional BGP Peering Router / CMTS / BRAS Hub ]
+            |
+            v
+  Geo-IP Database Lookup (MaxMind / IPinfo):
+  - Accuracy: Country (&gt;99%), City (~50-80% within 25-50km radius)
+  - Physical Target: ISP regional data center or headend facility!
+</code></pre>
+<ul>
+<li><strong>Technical Reality</strong>: An IP address is a logical Layer 3 routing identifier, not a physical coordinate or GPS fix. IP addresses are assigned to Autonomous Systems (AS) and routed dynamically via BGP.</li>
+<li><strong>Why It Fails</strong>: Commercial Geo-IP databases (MaxMind GeoIP2, IPinfo) compile location estimates by aggregating whois registry entries, ISP billing headquarters, traceroute latency triangulation, and crowd-sourced Wi-Fi beacon databases. When a database reports a city for an IP, it typically marks the geographic centroid of that city or the physical data center housing the ISP's Broadband Remote Access Server (BRAS) or Cable Modem Termination System (CMTS).</li>
+<li><strong>The Only Exception</strong>: Law enforcement possessing a court-ordered subpoena can compel an ISP to inspect internal DHCP/RADIUS lease logs, cross-referencing which physical subscriber account (and physical copper/fiber drop) was leased that dynamic IP at that specific second.</li>
+</ul>
+<h3 id="misconception-2-running-a-service-on-a-non-standard-port-makes-it-secure">Misconception 2: &quot;Running a service on a non-standard port makes it secure.&quot;</h3>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                     PORT OBSCURITY VS AUTOMATED SCANNING                    |
++-----------------------------------------------------------------------------+
+
+  Attacker Pipeline:
+  [ Masscan: 10 Million Packets/Sec ] ---&gt; Scans all 65,535 ports in &lt;5 minutes
+                                                |
+                                                v
+  Finds open port: 22222 -----------------------+
+                                                |
+                                                v
+  [ Nmap Service Fingerprint (-sV) ] ----------&gt; Sends protocol probes
+                                                |
+                                                v
+  Server Banner Response: &quot;SSH-2.0-OpenSSH_7.4p1 Debian-10+deb9u7&quot;
+  Result: Attacker exploits OpenSSH 7.4 vulnerability regardless of port number!
+</code></pre>
+<ul>
+<li><strong>Technical Reality</strong>: Changing a service port (e.g., moving SSH from port 22 to port 22222) is security by obscurity. It provides zero cryptographic security, zero authorization, and zero exploit mitigation.</li>
+<li><strong>Why It Fails</strong>: Asynchronous port scanners (<code>masscan</code>, <code>zmap</code>) can sweep the entire 65,535 TCP port range of an IPv4 address in less than three seconds. Once an open port is detected, fingerprinting engines (<code>nmap -sV</code>) transmit standard protocol probes. An SSH server on port 22222 immediately emits the cleartext identification string <code>SSH-2.0-OpenSSH...</code>, exposing its exact software version and vulnerabilities.</li>
+<li><strong>The Only Utility</strong>: Changing default ports reduces noise in system authentication logs by deterring low-sophistication internet-wide scanning scripts that scan only port 22.</li>
+</ul>
+<h3 id="misconception-3-a-commercial-vpn-makes-you-completely-anonymous-online">Misconception 3: &quot;A commercial VPN makes you completely anonymous online.&quot;</h3>
+<ul>
+<li><strong>Technical Reality</strong>: A VPN provides an encrypted point-to-point tunnel between your device and the VPN provider's exit gateway. It prevents local Wi-Fi eavesdropping and conceals your physical IP from destination web servers. It does <strong>not</strong> provide anonymity.</li>
+<li><strong>Why It Fails</strong>:
+<ol>
+<li><strong>Shift of Trust</strong>: You simply transfer total visibility of your network traffic from your ISP to the VPN provider. The VPN provider can inspect all unencrypted traffic, log DNS requests, monitor connection timestamps, and correlate sessions.</li>
+<li><strong>Browser Fingerprinting</strong>: Modern web trackers identify devices across sessions using Canvas API rendering, WebGL parameters, audio context analysis, font enumeration, and screen resolution, completely ignoring IP addresses.</li>
+<li><strong>Stateful Application Tokens</strong>: Cookies, local storage tokens, and authenticated browser logins (Google, GitHub, Cloudflare cookies) uniquely identify the user regardless of what IP address originates the request.</li>
+<li><strong>DNS Leaks</strong>: Misconfigured operating systems frequently route DNS queries outside the VPN tunnel to the local ISP router, leaking every visited domain.</li>
+</ol>
+</li>
+</ul>
+<h3 id="misconception-4-https-encrypts-everything-including-the-domain-name-you-visit">Misconception 4: &quot;HTTPS encrypts everything, including the domain name you visit.&quot;</h3>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                         METADATA LEAKAGE OVER HTTPS                         |
++-----------------------------------------------------------------------------+
+
+  Client ---&gt; DNS Query: &quot;A? secretbank.com&quot; (Port 53 Cleartext UDP) ---&gt; ISP
+              [Leak 1: ISP logs domain query via cleartext DNS]
+
+  Client ---&gt; TCP SYN ---&gt; 203.0.113.10:443 (Server IP Address)
+              [Leak 2: Destination IP is visible on every packet header]
+
+  Client ---&gt; TLS ClientHello [SNI: &quot;secretbank.com&quot;] (Cleartext) ------&gt; ISP
+              [Leak 3: Domain name sent in cleartext Server Name Indication]
+
+  Client ===[ TLS 1.3 AEAD Encrypted Session (HTTP Payload Opaque) ]===&gt; Server
+              [Only the HTTP path, headers, and body are encrypted!]
+</code></pre>
+<ul>
+<li><strong>Technical Reality</strong>: Standard HTTPS encrypts the HTTP payload (path, headers, query parameters, cookies, and body). It does <strong>not</strong> encrypt the destination IP address, standard DNS queries, or the Server Name Indication (SNI) header in the initial TLS <code>ClientHello</code> flight.</li>
+<li><strong>Why It Fails</strong>: To allow hosting multiple SSL certificates on a single IP, RFC 6066 defined the SNI extension, which transmits the target hostname in cleartext before the TLS handshake establishes encryption. Intermediate firewalls, ISPs, and government censorship appliances inspect the SNI field to log and block domains.</li>
+<li><strong>Modern Countermeasures</strong>: True metadata privacy requires DNS-over-HTTPS (DoH) or DNS-over-TLS (DoT) combined with Encrypted Client Hello (ECH / RFC 9460).</li>
+</ul>
+<h3 id="misconception-5-closed-ports-and-filtered-ports-are-the-exact-same-thing">Misconception 5: &quot;Closed ports and Filtered ports are the exact same thing.&quot;</h3>
+<ul>
+<li><strong>Technical Reality</strong>: <code>Closed</code> and <code>Filtered</code> represent fundamentally different operational states with distinct packet behaviors:
+<ul>
+<li><strong>Closed Port</strong>: The target host is online, the network path is open, and the packet reached the target host's operating system kernel. However, no application process is bound to or listening on that port. The kernel immediately emits a TCP <code>RST, ACK</code> packet (or ICMP Port Unreachable for UDP).</li>
+<li><strong>Filtered Port</strong>: The packet was intercepted and discarded by a network firewall or router packet filter before reaching the target application stack. The firewall returned <strong>zero response</strong> (<code>DROP</code> policy).</li>
+</ul>
+</li>
+<li><strong>Diagnostic Importance</strong>: An <code>nmap</code> probe returning <code>closed</code> proves that the host is alive, routing is operational, and the firewall permits traffic. A probe returning <code>filtered</code> indicates an active firewall dropping traffic or an unreachable network route.</li>
+</ul>
+<h3 id="misconception-6-private-ip-addresses-behind-nat-are-inherently-secure-from-the-internet">Misconception 6: &quot;Private IP addresses (behind NAT) are inherently secure from the internet.&quot;</h3>
+<ul>
+<li><strong>Technical Reality</strong>: Network Address Translation (NAT) is an address conservation and routing mechanism; it is <strong>not</strong> a security firewall.</li>
+<li><strong>Why It Fails</strong>:
+<ol>
+<li><strong>Outbound Triggered State</strong>: When an internal host initiates any outbound connection, stateful NAT routers dynamically open an inbound pinhole. If an internal user visits a malicious website, the attacker can deliver malicious payloads directly back through the established NAT state.</li>
+<li><strong>UPnP (Universal Plug and Play)</strong>: Many consumer routers enable UPnP by default. Any compromised device or IoT appliance on the LAN can send an automated UPnP command to the router, permanently forwarding public WAN ports to internal private IP addresses without administrative knowledge.</li>
+<li><strong>Application Vulnerabilities (SSRF &amp; DNS Rebinding)</strong>: Server-Side Request Forgery (SSRF) and DNS Rebinding attacks execute code inside internal browsers, weaponizing internal client requests to attack unhardened internal intranet services (e.g., router admin panels, Redis instances) that rely naively on private IP isolation.</li>
+</ol>
+</li>
+</ul>
+<h3 id="misconception-7-the-ping-utility-runs-over-tcp-or-udp">Misconception 7: &quot;The <code>ping</code> utility runs over TCP or UDP.&quot;</h3>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                      PING PROTOCOL ENCAPSULATION                            |
++-----------------------------------------------------------------------------+
+
+  [ Ethernet Frame (Layer 2) ]
+        |
+        v
+  [ IPv4 Header (Layer 3) ] ---&gt; Protocol Field: 1 (ICMP)  [NOT 6 (TCP) or 17 (UDP)]
+        |
+        v
+  [ ICMP Header &amp; Payload ] ---&gt; Type: 8 (Echo Request), Code: 0, Identifier, Seq
+                                 [Zero Port Numbers! No Handshake!]
+</code></pre>
+<ul>
+<li><strong>Technical Reality</strong>: <code>ping</code> does not use transport layer protocols (TCP or UDP). It operates exclusively using the <strong>Internet Control Message Protocol (ICMP)</strong>, which is an integral part of the Network Layer (Layer 3, IP Protocol Number 1).</li>
+<li><strong>Why It Fails</strong>: ICMP packets possess no port numbers, no socket abstractions, and no transport handshakes. ICMP packets are encapsulated directly inside IP datagrams immediately following the IP header.</li>
+</ul>
+<h3 id="misconception-8-standard-firewalls-inspect-the-entire-contents-of-every-packet">Misconception 8: &quot;Standard firewalls inspect the entire contents of every packet.&quot;</h3>
+<ul>
+<li><strong>Technical Reality</strong>: Standard stateless and stateful network firewalls (<code>iptables</code>, <code>nftables</code>, hardware router ACLs) inspect <strong>only Layer 3 and Layer 4 headers</strong> (Source IP, Destination IP, Protocol, Source Port, Destination Port, and TCP connection state flags). They never inspect the application payload.</li>
+<li><strong>Why It Fails</strong>: Inspecting application payload bytes at line rate across gigabit interfaces requires deep packet inspection (DPI), protocol decoders, and TLS certificate termination (man-in-the-middle proxying). Only specialized Web Application Firewalls (WAFs) or Next-Generation Firewalls (NGFWs) perform payload inspection. A standard firewall will happily pass an SQL injection or remote code execution exploit if it arrives over an allowed TCP port (such as 443).</li>
+</ul>
+<h3 id="misconception-9-ipv6-is-just-ipv4-with-longer-hexadecimal-addresses">Misconception 9: &quot;IPv6 is just IPv4 with longer hexadecimal addresses.&quot;</h3>
+<ul>
+<li><strong>Technical Reality</strong>: IPv6 is a complete architectural overhaul of network layer communications, not merely an address space expansion:
+<ul>
+<li><strong>Elimination of Broadcast</strong>: IPv6 completely eliminates network broadcast (<code>255.255.255.255</code>). Broadcast noise is replaced with scoped, efficient <strong>Multicast</strong> groups.</li>
+<li><strong>No ARP</strong>: Address Resolution Protocol is replaced by the <strong>Neighbor Discovery Protocol (NDP)</strong>, which operates using ICMPv6 multicast solicitations.</li>
+<li><strong>SLAAC (Stateless Address Autoconfiguration)</strong>: Devices configure their own IP addresses automatically using Router Advertisements without requiring a stateful DHCP server.</li>
+<li><strong>Fixed Header Structure</strong>: IPv6 headers are streamlined to a fixed 40-byte size with optional chained Extension Headers, dramatically accelerating router hardware processing.</li>
+<li><strong>Elimination of NAT</strong>: Every device receives globally unique, routable unicast addresses, restoring true end-to-end peer-to-peer connectivity.</li>
+</ul>
+</li>
+</ul>
+<h3 id="misconception-10-a-network-switch-and-a-network-router-do-the-exact-same-thing">Misconception 10: &quot;A network switch and a network router do the exact same thing.&quot;</h3>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                         SWITCH (L2) VS ROUTER (L3)                          |
++-----------------------------------------------------------------------------+
+
+  Switch (Layer 2 Data Link):
+  - Operates on: Ethernet Frames &amp; 48-bit MAC Addresses.
+  - Function: Forwards frames within the SAME local broadcast domain / subnet.
+  - Decision Engine: Hardware MAC Address Table (CAM Table).
+  - Broadcast Handling: Floods broadcast frames (FF:FF:FF:FF:FF:FF) out ALL ports!
+
+  Router (Layer 3 Network):
+  - Operates on: IP Packets &amp; 32-bit/128-bit IP Addresses.
+  - Function: Routes packets BETWEEN DIFFERENT broadcast domains / subnets / ASes.
+  - Decision Engine: Forwarding Information Base (FIB) / Routing Table.
+  - Broadcast Handling: Terminates and DROPS Layer 2 broadcast frames at the interface.
+</code></pre>
+<ul>
+<li><strong>Technical Reality</strong>: A switch connects hosts together inside a single Layer 2 segment. A router interconnects separate Layer 3 networks, enforcing routing policies, NAT, and network boundaries.</li>
+</ul>
+<h3 id="misconception-11-traffic-sent-to-localhost-127-0-0-1-leaves-your-physical-network-interface">Misconception 11: &quot;Traffic sent to localhost (<code>127.0.0.1</code>) leaves your physical network interface.&quot;</h3>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                       LOOPBACK TRAFFIC DATA PATH                            |
++-----------------------------------------------------------------------------+
+
+  Application Process (Client)
+        |
+        v  (Socket write: 127.0.0.1:8000)
+  Kernel Network Subsystem
+        |
+        v  [FIB Route Check: 127.0.0.0/8 matches interface 'lo']
+  Virtual Loopback Driver (`drivers/net/loopback.c`)
+        |  [Direct Memory Copy / Ring Buffer IPC]
+        v
+  Application Process (Server)
+
+  [Physical NIC / Wi-Fi Card / Ethernet Cable: ZERO PACKETS TRANSMITTED]
+</code></pre>
+<ul>
+<li><strong>Technical Reality</strong>: Traffic destined for <code>127.0.0.1</code> or <code>::1</code> is intercepted entirely within the Linux kernel memory space by the virtual loopback driver (<code>lo</code>).</li>
+<li><strong>Why It Fails</strong>: Loopback traffic never touches a physical Network Interface Controller (NIC), never crosses PCIe buses, and never generates radio signals or electrical Ethernet pulses. A packet sniffer listening exclusively on physical interface <code>eth0</code> will capture zero bytes of localhost communication.</li>
+</ul>
+<h3 id="misconception-12-ssh-passwords-are-secure-as-long-as-the-password-is-20-characters-long">Misconception 12: &quot;SSH passwords are secure as long as the password is 20 characters long.&quot;</h3>
+<ul>
+<li><strong>Technical Reality</strong>: While a long password resists offline dictionary cracking, password-based authentication remains fundamentally insecure compared to cryptographic key-based authentication:
+<ul>
+<li><strong>No Non-Repudiation</strong>: The password must be transmitted to the server (over the encrypted SSH transport), where it exists in plaintext in the server's memory for validation. A compromised server or rogue root administrator can dump the password directly.</li>
+<li><strong>Vulnerability to Keyloggers &amp; Phishing</strong>: Passwords can be intercepted at the client keyboard layer.</li>
+<li><strong>Automated Credential Stuffing</strong>: Internet-wide botnets hammer port 22 with millions of automated attempts, exhausting system CPU, connection sockets, and log storage.</li>
+<li><strong>Cryptographic Asymmetric Superiority</strong>: Ed25519 public keys use 256-bit elliptic curve math (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><msup><mn>2</mn><mn>128</mn></msup></mrow><annotation encoding="application/x-tex">\approx 2^{128}</annotation></semantics></math></span> operations to break, mathematically impossible to brute-force). <strong>the private key never leaves the client machine</strong>; authentication uses a zero-knowledge challenge-response signature.</li>
+</ul>
+</li>
+</ul>
+<h3 id="misconception-13-disabling-ping-icmp-makes-your-server-invisible-and-more-secure">Misconception 13: &quot;Disabling ping (ICMP) makes your server invisible and more secure.&quot;</h3>
+<ul>
+<li><strong>Technical Reality</strong>: Dropping all ICMP traffic provides negligible security benefits while actively crippling standard internet protocols and diagnostic tooling.</li>
+<li><strong>Why It Fails</strong>:
+<ol>
+<li><strong>Port Scanners Do Not Rely on Ping</strong>: Tools such as <code>nmap</code> and <code>masscan</code> do not wait for ICMP ping responses; they probe TCP <code>SYN</code> packets directly against web and application ports. If port 443 is open, the host is immediately discovered regardless of whether ping is disabled.</li>
+<li><strong>Path MTU Discovery (PMTUD) Destruction</strong>: Disabling ICMP drops ICMP Type 3 Code 4 (<code>Fragmentation Needed and DF set</code>) packets. As a result, when packets exceed intermediate MTUs (such as across VPNs or PPPoE links), the client never learns to reduce its packet size. The connection suffers from <strong>MTU Black Hole syndrome</strong>: small test packets succeed, but large file transfers and TLS certificates hang indefinitely.</li>
+<li><strong>Diagnostic Blindness</strong>: System administrators lose the ability to verify host reachability, measure Round-Trip Time (RTT), or isolate upstream routing failures using <code>mtr</code> and <code>traceroute</code>.</li>
+</ol>
+</li>
+</ul>
+<h2 id="trade-offs">Trade-offs</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Misconception Domain</th>
+<th style="text-align:left">Naive Belief</th>
+<th style="text-align:left">Ground Truth Protocol Reality</th>
+<th style="text-align:left">Operational Impact of Naive Approach</th>
+<th style="text-align:left">Correct Engineering Practice</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Port Obscurity</strong></td>
+<td style="text-align:left">Port 2222 hides SSH</td>
+<td style="text-align:left">Scanners sweep all 65k ports in seconds</td>
+<td style="text-align:left">False sense of perimeter safety</td>
+<td style="text-align:left">Enforce Ed25519 keys, disable passwords, use Fail2ban</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>VPN Privacy</strong></td>
+<td style="text-align:left">VPN guarantees anonymity</td>
+<td style="text-align:left">VPN shifts ISP tracking to VPN provider</td>
+<td style="text-align:left">User tracked via cookies and browser fingerprinting</td>
+<td style="text-align:left">Use Tor for anonymity; VPN strictly for encrypted transport</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>HTTPS Scope</strong></td>
+<td style="text-align:left">HTTPS hides everything</td>
+<td style="text-align:left">DNS and TLS SNI leak destination domain</td>
+<td style="text-align:left">ISP logs user browsing habits</td>
+<td style="text-align:left">Implement DoH/DoT and Encrypted Client Hello (ECH)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>ICMP Blocking</strong></td>
+<td style="text-align:left">Dropping ping hides server</td>
+<td style="text-align:left">Port scans bypass ping; PMTUD breaks</td>
+<td style="text-align:left">MTU black holes, hanging connections, broken diagnostics</td>
+<td style="text-align:left">Rate-limit ICMP echo; always permit ICMP Type 3 Code 4</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>NAT as Security</strong></td>
+<td style="text-align:left">Private RFC 1918 IPs block attacks</td>
+<td style="text-align:left">NAT allows outbound-triggered attacks</td>
+<td style="text-align:left">Compromise via UPnP, SSRF, and DNS rebinding</td>
+<td style="text-align:left">Deploy explicit stateful firewalls with default DROP policy</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-broken-vpn-kill-switch-dns-and-ipv6-leaks">The Broken VPN Kill Switch (DNS &amp; IPv6 Leaks)</h3>
+<ul>
+<li><strong>Trap</strong>: An engineer uses a commercial VPN client for sensitive testing. When the VPN interface flaps, the host operating system silently falls back to the default physical Wi-Fi gateway, transmitting subsequent DNS queries and cleartext packets across the public ISP network without warning.</li>
+<li><strong>Fix</strong>: Construct an immutable firewall kill-switch using <code>nftables</code> that strictly drops any outbound traffic on physical interfaces unless destined for the VPN server's specific IP and port:<pre class="code"><code>chain output {
+    type filter hook output priority 0; policy drop;
+    oif &quot;lo&quot; accept
+    oif &quot;wg0&quot; accept
+    ip daddr &lt;VPN_SERVER_IP&gt; udp dport 51820 accept
+}
+</code></pre>
+</li>
+</ul>
+<h3 id="the-loopback-mtu-mismatch">The Loopback MTU Mismatch</h3>
+<ul>
+<li><strong>Trap</strong>: Applications running on <code>127.0.0.1</code> communicate with a 65536-byte MTU (the default Linux loopback MTU). When the application is moved to an external container bridge or physical network without testing, packet fragmentation and buffer allocation bugs crash the application.</li>
+<li><strong>Fix</strong>: Always test inter-service communication over virtual container bridges (<code>veth</code>) configured with realistic 1500-byte MTUs during integration testing.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><strong>Parent Hub</strong>: <a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><strong>Reference Directory</strong>: <a href="/docs/networking/networking-glossary-and-reference/" class="wikilink">Networking glossary and reference</a></li>
+<li><strong>Systematic Troubleshooting</strong>: <a href="/docs/networking/troubleshooting/systematic-network-troubleshooting/" class="wikilink">Systematic network troubleshooting</a></li>
+<li><strong>MTU &amp; Packet Routing</strong>: <a href="/docs/networking/routing/routing-gateways-and-mtu/" class="wikilink">Routing, gateways and MTU</a></li>
+<li><strong>Firewall Filtering</strong>: <a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/" class="wikilink">Firewalls and stateful filtering</a></li>
+<li><strong>Cryptography &amp; TLS</strong>: <a href="/docs/networking/crypto-and-access/cryptography-tls-and-pki/" class="wikilink">Cryptography, TLS and PKI</a></li>
+<li><strong>SSH Hardening</strong>: <a href="/docs/networking/crypto-and-access/ssh-and-hardened-remote-access/" class="wikilink">SSH and hardened remote access</a></li>
+<li><strong>Laboratory Projects 1 to 8</strong>: <a href="/docs/networking/troubleshooting/hands-on-labs-1-to-8/" class="wikilink">Hands-on labs 1 to 8</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/troubleshooting/hands-on-labs-1-to-8/">Hands-on labs 1 to 8</a><p>Eight practical exercises, from inspecting a local socket to capturing packets with tcpdump, with every command.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/troubleshooting/systematic-network-troubleshooting/">Systematic network troubleshooting</a><p>A layer-by-layer method for finding why connectivity or latency fails, instead of restarting things at random.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l2"><a href="#technical-debunking-of-the-13-core-misconceptions">Technical Debunking of the 13 Core Misconceptions</a></li><li class="l3"><a href="#misconception-1-an-ip-address-reveals-your-exact-physical-street-address">Misconception 1: &quot;An IP address reveals your exact physical street address.&quot;</a></li><li class="l3"><a href="#misconception-2-running-a-service-on-a-non-standard-port-makes-it-secure">Misconception 2: &quot;Running a service on a non-standard port makes it secure.&quot;</a></li><li class="l3"><a href="#misconception-3-a-commercial-vpn-makes-you-completely-anonymous-online">Misconception 3: &quot;A commercial VPN makes you completely anonymous online.&quot;</a></li><li class="l3"><a href="#misconception-4-https-encrypts-everything-including-the-domain-name-you-visit">Misconception 4: &quot;HTTPS encrypts everything, including the domain name you visit.&quot;</a></li><li class="l3"><a href="#misconception-5-closed-ports-and-filtered-ports-are-the-exact-same-thing">Misconception 5: &quot;Closed ports and Filtered ports are the exact same thing.&quot;</a></li><li class="l3"><a href="#misconception-6-private-ip-addresses-behind-nat-are-inherently-secure-from-the-internet">Misconception 6: &quot;Private IP addresses (behind NAT) are inherently secure from the internet.&quot;</a></li><li class="l3"><a href="#misconception-7-the-ping-utility-runs-over-tcp-or-udp">Misconception 7: &quot;The ping utility runs over TCP or UDP.&quot;</a></li><li class="l3"><a href="#misconception-8-standard-firewalls-inspect-the-entire-contents-of-every-packet">Misconception 8: &quot;Standard firewalls inspect the entire contents of every packet.&quot;</a></li><li class="l3"><a href="#misconception-9-ipv6-is-just-ipv4-with-longer-hexadecimal-addresses">Misconception 9: &quot;IPv6 is just IPv4 with longer hexadecimal addresses.&quot;</a></li><li class="l3"><a href="#misconception-10-a-network-switch-and-a-network-router-do-the-exact-same-thing">Misconception 10: &quot;A network switch and a network router do the exact same thing.&quot;</a></li><li class="l3"><a href="#misconception-11-traffic-sent-to-localhost-127-0-0-1-leaves-your-physical-network-interface">Misconception 11: &quot;Traffic sent to localhost (127.0.0.1) leaves your physical network interface.&quot;</a></li><li class="l3"><a href="#misconception-12-ssh-passwords-are-secure-as-long-as-the-password-is-20-characters-long">Misconception 12: &quot;SSH passwords are secure as long as the password is 20 characters long.&quot;</a></li><li class="l3"><a href="#misconception-13-disabling-ping-icmp-makes-your-server-invisible-and-more-secure">Misconception 13: &quot;Disabling ping (ICMP) makes your server invisible and more secure.&quot;</a></li><li class="l2"><a href="#trade-offs">Trade-offs</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-broken-vpn-kill-switch-dns-and-ipv6-leaks">The Broken VPN Kill Switch (DNS &amp; IPv6 Leaks)</a></li><li class="l3"><a href="#the-loopback-mtu-mismatch">The Loopback MTU Mismatch</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

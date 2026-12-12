@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web servers and container networking · garden</title>
+<meta name="description" content="Putting a reverse proxy and TLS in front of applications, and how containers fit into host networking.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/administration/web-servers-and-container-networking/">
+<meta property="og:title" content="Web servers and container networking">
+<meta property="og:description" content="Putting a reverse proxy and TLS in front of applications, and how containers fit into host networking.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/administration/web-servers-and-container-networking/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><a href="/docs/networking/administration/">Linux and NixOS administration</a><i>/</i><span>Web servers and container networking</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>9 min read</span></div><h1>Web servers and container networking</h1><p class="lede">Putting a reverse proxy and TLS in front of applications, and how containers fit into host networking.</p><div class="meta"><span>Tended 11 Dec 2026</span></div></header>
+<div class="prose"><h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<p>Modern internet applications rely on edge web servers and container runtimes to terminate TLS, load-balance application traffic, and manage service lifecycles. Naive deployments often bind application runtimes (such as Node.js, Python Flask/Gunicorn, or Go microservices) directly to public interfaces on privileged ports (80/443), run unhardened process-per-connection web servers, or misconfigure container networking bridges and NAT rules.</p>
+<p>Directly binding applications or using naive architectures introduces critical failure modes:</p>
+<ol>
+<li><strong>The Process-per-Connection Memory Exhaustion (The C10K Problem)</strong>: Legacy multi-process or multi-threaded web servers (such as Apache <code>prefork</code> MPM) spawn a distinct operating system process or thread for every active TCP connection. When thousands of concurrent clients connect over high-latency cellular networks or hold connections open (Slowloris attacks), thread stack memory allocations (2 MB to 8 MB per thread) exhaust host physical RAM, driving the Linux kernel into Out-Of-Memory (OOM) thrashing and swap deadlocks.</li>
+<li><strong>Direct Application Exposure on Privileged Ports</strong>: Running application runtimes directly as root to bind ports 80 and 443 exposes the entire host filesystem to remote code execution (RCE) via application-level vulnerabilities. Modern runtimes lack hardened TLS implementations, HTTP parsing protection, drop-privilege routines, and defenses against slow-read attacks.</li>
+<li><strong>The Docker <code>iptables</code> Bypass Trap</strong>: By default, the Docker daemon automatically modifies host <code>iptables</code> rules, creating a custom <code>DOCKER</code> chain in the <code>nat</code> and <code>filter</code> tables. Docker hooks its rules into the <code>PREROUTING</code> chain <em>before</em> standard OS firewall rules (such as <code>UFW</code> or standard input chains) are evaluated. Consequently, publishing a port (<code>-p 0.0.0.0:8080:80</code>) exposes the container directly to the public internet, completely bypassing user-defined firewall drop policies!</li>
+<li><strong>Double NAT and Network Bridge Performance Degradation</strong>: Running deep chains of container bridge interfaces without tuning Netfilter connection tracking table limits (<code>nf_conntrack_max</code>) leads to silent packet drops under heavy container workloads.</li>
+</ol>
+<p>Production engineering mandates event-driven, non-blocking edge reverse proxies (Nginx / Caddy), automated ACME certificate management, decoupled application runtimes, and predictable container networking models (bridge, host, overlay, and eBPF CNIs).</p>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                      PRODUCTION EDGE REVERSE PROXY PIPELINE                 |
++-----------------------------------------------------------------------------+
+
+[ Public Internet (Clients) ]
+              |
+              | HTTPS (Port 443) / HTTP/3 (QUIC UDP 443)
+              v
++-----------------------------------------------------------------------------+
+| Edge Reverse Proxy (Nginx / Caddy on NixOS Host)                            |
+| - TLS Termination &amp; Ephemeral Key Exchange (PFS)                            |
+| - Automated ACME Certificate Lifecycle (Let's Encrypt / ZeroSSL)            |
+| - HTTP Request Sanitization, Header Hardening (HSTS, CSP), Rate-Limiting    |
+| - Static Asset Caching from SSD (sendfile zero-copy)                         |
++-----------------------------------------------------------------------------+
+              |
+              | Fast Local IPC / Loopback or Container Bridge
+              | (HTTP/1.1 or gRPC over Unix Domain Socket / 127.0.0.1:3000)
+              v
++-----------------------------------------------------------------------------+
+| Isolated Application Runtime (Node / Go / Python in Container / Systemd)   |
+| - Unprivileged User (`nobody` / `appuser`)                                   |
+| - Read-only root filesystem, isolated PID and Network Namespaces            |
++-----------------------------------------------------------------------------+
+</code></pre>
+<h2 id="how-it-works">How it works</h2>
+<h3 id="web-server-architecture-nginx-vs-caddy-vs-apache">Web Server Architecture: Nginx vs Caddy vs Apache</h3>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                      WEB SERVER ARCHITECTURAL TAXONOMY                      |
++-----------------------------------------------------------------------------+
+
+1. Nginx (Event-Driven / Asynchronous Non-Blocking)
+   - Concurrency Model: Master-Worker architecture. A single master process handles 
+     privileged operations (binding ports, reading configs), while $N$ worker processes 
+     (one per physical CPU core) handle tens of thousands of connections asynchronously.
+   - Core Mechanism: Uses Linux kernel `epoll()` system calls (O(1) event notification). 
+     Connections do not block threads; a single worker monitors thousands of sockets.
+   - Resource Footprint: Constant, ultra-low memory consumption (~2-5 MB per worker).
+   - Primary Role: High-throughput TLS termination, static asset serving, reverse proxying.
+
+2. Caddy (Modern Go-Based / Automatic HTTPS)
+   - Concurrency Model: Goroutines running over a multi-threaded Go runtime.
+   - Core Mechanism: Native Go network poller integrating with `epoll`.
+   - Distinguishing Features: Fully automated TLS certificate provisioning and renewal 
+     via Let's Encrypt/ZeroSSL by default. HTTP/3 (QUIC) enabled out of the box. Single, 
+     human-readable `Caddyfile` syntax. Memory safe (Go garbage collection).
+
+3. Apache HTTP Server (Multi-Processing Modules - MPM)
+   - Prefork MPM: Spawns one process per connection. High memory usage, legacy PHP compatibility.
+   - Worker MPM: Spawns multiple threads per process.
+   - Event MPM: Asymmetric event listener thread routing to worker pools.
+   - Bottlenecks: Dynamic per-directory `.htaccess` file parsing forces disk lookups 
+     on every incoming HTTP request, degrading high-speed throughput.
+</code></pre>
+<h3 id="container-networking-architecture">Container Networking Architecture</h3>
+<p>Containers rely on Linux kernel primitives (network namespaces, virtual ethernet pairs, bridge devices, and netfilter rules) to synthesize network topologies:</p>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                    DOCKER BRIDGE NETWORK DATA PATH                          |
++-----------------------------------------------------------------------------+
+
+[ Host Physical Interface: eth0 (IP: 198.51.100.10) ]
+                       |
+                       v
+               [ Netfilter PREROUTING ]
+               DNAT: Dst 198.51.100.10:8080 ---&gt; Dst 172.17.0.2:80
+                       |
+                       v
+[ Linux Bridge Device: docker0 (IP: 172.17.0.1/16) ]
+                       |
+         +-------------+-------------+
+         | (veth-host-A)             | (veth-host-B)
+         |                           |
+         | Virtual Cable             | Virtual Cable
+         |                           |
+         v (veth-container-A)        v (veth-container-B)
+[ Container A Network NS ]    [ Container B Network NS ]
+IP: 172.17.0.2/16             IP: 172.17.0.3/16
+Port: 80 (Web Server)         Port: 5432 (Postgres)
+</code></pre>
+<h4 id="container-network-modes">Container Network Modes</h4>
+<ol>
+<li><strong>Bridge Mode (Default)</strong>:
+<ul>
+<li>Creates a virtual software switch (<code>docker0</code> or user-defined bridge).</li>
+<li>Assigns a private IP from an internal subnet (<code>172.17.0.0/16</code>) to the container's <code>eth0</code> interface (which is the child end of a <code>veth</code> pair).</li>
+<li>Egress traffic is masqueraded (SNAT) by the host's physical IP.</li>
+<li>Ingress traffic requires port mapping via <code>iptables</code> / <code>nftables</code> DNAT rules.</li>
+</ul>
+</li>
+<li><strong>Host Mode (<code>--network host</code>)</strong>:
+<ul>
+<li>Disables network namespace isolation for the container.</li>
+<li>The container binds directly to the host's network interfaces, IP addresses, and ports.</li>
+<li>Zero NAT overhead and zero virtualization penalty. Useful for line-rate packet capture, high-frequency trading, or low-latency media streaming.</li>
+<li>Vulnerability: Port collisions occur if multiple containers bind the same port; container gains access to host loopback and local network management interfaces.</li>
+</ul>
+</li>
+<li><strong>None Mode (<code>--network none</code>)</strong>:
+<ul>
+<li>The container receives only an isolated loopback interface (<code>lo</code>). No external interfaces, no IP routing. Used for batch processing sensitive data (cryptographic signing, air-gapped sandboxes).</li>
+</ul>
+</li>
+<li><strong>Overlay Network (Multi-Host Docker Swarm / Kubernetes VXLAN)</strong>:
+<ul>
+<li>Encapsulates Layer 2 container frames inside Layer 4 UDP packets (port 4789) routed across multiple physical host machines. Enables containers on different physical servers to communicate over a shared virtual flat subnet.</li>
+</ul>
+</li>
+</ol>
+<h4 id="kubernetes-networking-model-and-cni-plugins">Kubernetes Networking Model and CNI Plugins</h4>
+<p>Kubernetes enforces three fundamental networking invariants:</p>
+<ol>
+<li>Every Pod receives its own unique IP address.</li>
+<li>All Pods communicate with all other Pods across nodes without NAT.</li>
+<li>Agents on a node (kubelet) communicate with all Pods on that node.</li>
+</ol>
+<p><strong>Container Network Interface (CNI) Plugins</strong>:</p>
+<ul>
+<li><strong>Calico</strong>: Layer 3 routed networking using standard Linux routing tables and BGP (Border Gateway Protocol) peering. Enforces fine-grained network security policies via <code>iptables</code>/<code>nftables</code>.</li>
+<li><strong>Cilium</strong>: Modern, state-of-the-art CNI powered by <strong>eBPF (Extended Berkeley Packet Filter)</strong>. Bypasses the Netfilter/iptables stack entirely, attaching eBPF bytecode programs directly to network interface sockets and <code>tc</code> (traffic control) hooks. Delivers sub-millisecond packet routing, transparent WireGuard pod-to-pod encryption, and real-time Layer 7 observability (Hubble).</li>
+</ul>
+<h3 id="declarative-web-server-and-acme-deployment-on-nixos">Declarative Web Server and ACME Deployment on NixOS</h3>
+<p>NixOS allows deploying hardened Nginx and Caddy servers with automated Let's Encrypt certificate issuance entirely through declarative code.</p>
+<h4 id="option-1-declarative-nginx-with-automated-lets-encrypt-acme">Option 1: Declarative Nginx with Automated Let's Encrypt (ACME)</h4>
+<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># /etc/nixos/webserver-nginx.nix</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{ config</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">,</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> pkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">,</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> ... </span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}:</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  # 1. Enable Nginx and configure global hardening</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  services</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">nginx</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    enable</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    recommendedGzipSettings</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    recommendedOptimisation</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    recommendedProxySettings</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    recommendedTlsSettings</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    # Define Virtual Hosts</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    virtualHosts</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"api.example.com"</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">      enableACME</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;   </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Automate Let's Encrypt TLS provisioning</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">      forceSSL</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;     </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Redirect all HTTP (port 80) to HTTPS (port 443)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">      http2</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;        </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Enable HTTP/2 multiplexing</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">      # Reverse Proxy to Internal Container or Local Backend</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">      locations</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"/"</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">        proxyPass</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "http://127.0.0.1:3000"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">        proxyWebsockets</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">; </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Enable WebSocket upgrade headers</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">        extraConfig</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ''</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">          proxy_set_header X-Forwarded-For $remote_addr;</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">          proxy_set_header X-Forwarded-Proto $scheme;</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">          proxy_read_timeout 60s;</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">        ''</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">      };</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">      # Serve Static Assets Directly from Disk (Zero-Copy)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">      locations</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"/static/"</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">        root</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "/var/www/public"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">        extraConfig</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ''</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">          expires 30d;</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">          add_header Cache-Control "public, no-transform";</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">        ''</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">      };</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    };</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  };</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  # 2. Configure Global ACME (Let's Encrypt / ZeroSSL) Client</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  security</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">acme</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    acceptTerms</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    defaults</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">email</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "admin@example.com"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  };</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  # 3. Open Firewall Ports Declaratively</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  networking</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">firewall</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">allowedTCPPorts</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">80</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 443</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ];</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span>
+<span class="line"></span></code></pre><h4 id="option-2-declarative-caddy-deployment">Option 2: Declarative Caddy Deployment</h4>
+<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># /etc/nixos/webserver-caddy.nix</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{ config</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">,</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> pkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">,</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> ... </span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}:</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  # Enable Caddy Service</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  services</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">caddy</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    enable</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">    # Declarative Caddyfile Configuration</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    configFile</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70"> pkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">writeText</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "Caddyfile"</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ''</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">      api.example.com {</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">        # Caddy automatically provisions Let's Encrypt/ZeroSSL TLS certificates!</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">        encode gzip zstd</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">        # Reverse Proxy Configuration</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">        reverse_proxy 127.0.0.1:3000 {</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">          header_up Host {host}</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">          header_up X-Real-IP {remote_host}</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">        }</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">        # Security Headers</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">        header {</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">          Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">          X-Content-Type-Options "nosniff"</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">          X-Frame-Options "DENY"</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">        }</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">      }</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">    ''</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  };</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  # Open HTTP and HTTPS Ports (including UDP 443 for HTTP/3 QUIC)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  networking</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">firewall</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">allowedTCPPorts</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">80</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 443</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ];</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  networking</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">firewall</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">allowedUDPPorts</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">443</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ];</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span>
+<span class="line"></span></code></pre><h2 id="trade-offs">Trade-offs</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Dimension</th>
+<th style="text-align:left">Nginx</th>
+<th style="text-align:left">Caddy</th>
+<th style="text-align:left">Apache HTTP Server</th>
+<th style="text-align:left">Container Host Mode</th>
+<th style="text-align:left">Container Bridge Mode</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Concurrency Architecture</strong></td>
+<td style="text-align:left">Event-driven <code>epoll</code></td>
+<td style="text-align:left">Go goroutines + netpoller</td>
+<td style="text-align:left">Process/Thread MPM pools</td>
+<td style="text-align:left">Bare metal native socket</td>
+<td style="text-align:left">Linux virtual bridge + veth + NAT</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Memory Footprint</strong></td>
+<td style="text-align:left">Extremely low (&lt;5 MB)</td>
+<td style="text-align:left">Moderate (~20-40 MB)</td>
+<td style="text-align:left">High (Spikes per thread)</td>
+<td style="text-align:left">Zero container overhead</td>
+<td style="text-align:left">Minimal virtual interface memory</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>TLS Automation</strong></td>
+<td style="text-align:left">Requires Certbot / ACME module</td>
+<td style="text-align:left">Built-in zero-config automation</td>
+<td style="text-align:left">Requires external scripts</td>
+<td style="text-align:left">N/A</td>
+<td style="text-align:left">N/A</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Network Latency</strong></td>
+<td style="text-align:left">Sub-millisecond</td>
+<td style="text-align:left">Sub-millisecond</td>
+<td style="text-align:left">Variable under heavy load</td>
+<td style="text-align:left">0% latency penalty</td>
+<td style="text-align:left">~5-15% Netfilter/NAT latency</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Network Isolation</strong></td>
+<td style="text-align:left">Process isolation</td>
+<td style="text-align:left">Process isolation</td>
+<td style="text-align:left">Process isolation</td>
+<td style="text-align:left">Zero network isolation</td>
+<td style="text-align:left">Strong namespace boundary</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-docker-host-port-exposure-vulnerability">The Docker Host Port Exposure Vulnerability</h3>
+<ul>
+<li><strong>Trap</strong>: On a machine with UFW or custom <code>iptables</code> rules dropping all external traffic to port 8080, running <code>docker run -p 8080:80 nginx</code> allows any external client to connect to port 8080. Docker inserts rules directly into the <code>PREROUTING</code> chain of <code>nat</code>, bypassing user firewall rules completely.</li>
+<li><strong>Fix</strong>: Bind container ports explicitly to loopback (<code>127.0.0.1</code>):<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># CORRECT: Accessible only to local reverse proxy (Nginx / Caddy)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">docker</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> run</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -p</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> 127.0.0.1:8080:80</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> nginx</span></span>
+<span class="line"></span></code></pre>In <code>/etc/docker/daemon.json</code>, set <code>{&quot;iptables&quot;: false}</code> if managing all routing via native <code>nftables</code> or NixOS declarative firewall modules.</li>
+</ul>
+<h3 id="acme-http-01-validation-failure-behind-reverse-proxy">ACME HTTP-01 Validation Failure Behind Reverse Proxy</h3>
+<ul>
+<li><strong>Trap</strong>: Let's Encrypt ACME HTTP-01 validation requires fetching <code>http://example.com/.well-known/acme-challenge/&lt;token&gt;</code>. If the reverse proxy forwards all HTTP traffic to an upstream application container that does not have the ACME token mounted, certificate issuance fails with <code>404 Not Found</code> or <code>Connection Refused</code>.</li>
+<li><strong>Fix</strong>: In Nginx and Caddy configurations, ensure that <code>/.well-known/acme-challenge/</code> routes to the local webroot directory or internal ACME responder before evaluating general reverse proxy location blocks. NixOS handles this automatically when <code>enableACME = true;</code> is specified on virtual hosts.</li>
+</ul>
+<h3 id="missing-reverse-proxy-headers-client-ip-obfuscation">Missing Reverse Proxy Headers (Client IP Obfuscation)</h3>
+<ul>
+<li><strong>Trap</strong>: Upstream backend applications inspect <code>req.socket.remoteAddress</code> and see <code>127.0.0.1</code> or the container gateway <code>172.17.0.1</code> for all requests, blinding audit logging, rate-limiters, and geolocation lookups.</li>
+<li><strong>Fix</strong>: Configure the edge reverse proxy to pass the real client IP in standard forwarding headers:<pre data-lang="nginx" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">proxy_set_header </span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">X-Real-IP $remote_addr;</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">proxy_set_header </span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">X-Forwarded-For $proxy_add_x_forwarded_for;</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">proxy_set_header </span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">X-Forwarded-Proto $scheme;</span></span>
+<span class="line"></span></code></pre>Configure upstream application frameworks (e.g., Express <code>app.set('trust proxy', true)</code>) to parse the trusted headers.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><strong>Parent Hub</strong>: <a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><strong>Reference Directory</strong>: <a href="/docs/networking/networking-glossary-and-reference/" class="wikilink">Networking glossary and reference</a></li>
+<li><strong>Transport Sockets</strong>: <a href="/docs/networking/transport/sockets-and-ports/" class="wikilink">Sockets and ports</a></li>
+<li><strong>Cryptography &amp; TLS</strong>: <a href="/docs/networking/crypto-and-access/cryptography-tls-and-pki/" class="wikilink">Cryptography, TLS and PKI</a></li>
+<li><strong>Reverse Proxies &amp; Tunnels</strong>: <a href="/docs/networking/firewalls/port-forwarding-reverse-proxies-and-tunnels/" class="wikilink">Port forwarding, reverse proxies and tunnels</a></li>
+<li><strong>Linux Core Administration</strong>: <a href="/docs/networking/administration/linux-networking-with-iproute2-ss-and-nftables/" class="wikilink">Linux networking with iproute2, ss and nftables</a></li>
+<li><strong>Declarative NixOS Systems</strong>: <a href="/docs/networking/administration/declarative-networking-on-nixos/" class="wikilink">Declarative networking on NixOS</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/crypto-and-access/cryptography-tls-and-pki/">Cryptography, TLS and PKI</a><p>Symmetric and public-key cryptography, the TLS handshake and how certificates establish trust.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/administration/declarative-networking-on-nixos/">Declarative networking on NixOS</a><p>Configuring network state in NixOS, and how to avoid locking yourself out of a remote machine.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/administration/linux-networking-with-iproute2-ss-and-nftables/">Linux networking with iproute2, ss and nftables</a><p>The modern netlink tools that replace ifconfig and netstat, and how to use them to inspect and change network state.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/firewalls/port-forwarding-reverse-proxies-and-tunnels/">Port forwarding, reverse proxies and tunnels</a><p>Three ways to expose a service beyond your LAN, and the risks and failure modes of each.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l2"><a href="#how-it-works">How it works</a></li><li class="l3"><a href="#web-server-architecture-nginx-vs-caddy-vs-apache">Web Server Architecture: Nginx vs Caddy vs Apache</a></li><li class="l3"><a href="#container-networking-architecture">Container Networking Architecture</a></li><li class="l3"><a href="#declarative-web-server-and-acme-deployment-on-nixos">Declarative Web Server and ACME Deployment on NixOS</a></li><li class="l2"><a href="#trade-offs">Trade-offs</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-docker-host-port-exposure-vulnerability">The Docker Host Port Exposure Vulnerability</a></li><li class="l3"><a href="#acme-http-01-validation-failure-behind-reverse-proxy">ACME HTTP-01 Validation Failure Behind Reverse Proxy</a></li><li class="l3"><a href="#missing-reverse-proxy-headers-client-ip-obfuscation">Missing Reverse Proxy Headers (Client IP Obfuscation)</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

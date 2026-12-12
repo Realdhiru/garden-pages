@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network hardware and VLANs · garden</title>
+<meta name="description" content="The five devices inside a home router, how switches work, and how VLANs separate traffic.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/foundations/network-hardware-and-vlans/">
+<meta property="og:title" content="Network hardware and VLANs">
+<meta property="og:description" content="The five devices inside a home router, how switches work, and how VLANs separate traffic.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/foundations/network-hardware-and-vlans/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><a href="/docs/networking/foundations/">Foundations</a><i>/</i><span>Network hardware and VLANs</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>7 min read</span></div><h1>Network hardware and VLANs</h1><p class="lede">The five devices inside a home router, how switches work, and how VLANs separate traffic.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/networking/">networking</a><a href="/tags/hardware/">hardware</a><a href="/tags/switches/">switches</a><a href="/tags/routers/">routers</a><a href="/tags/vlan/">vlan</a><a href="/tags/802-1q/">802-1q</a><a href="/tags/segmentation/">segmentation</a><a href="/tags/iot-security/">iot-security</a></span></div></header>
+<div class="prose"><p>Consumer &quot;Wi-Fi routers&quot; combine five distinct networking devices into a single plastic enclosure: an Optical Network Terminal or modem, a Layer 3 router, an unmanaged Layer 2 Ethernet switch, a wireless access point, and a stateful firewall. Understanding the distinct operational responsibilities of each hardware primitive is essential for designing resilient enterprise networks and securing untrusted Internet of Things (IoT) devices through <strong>Virtual LAN (VLAN)</strong> segmentation.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many home users and small offices view their Internet connection as a single box (&quot;the router&quot;) and plug all devices—work laptops, untrusted smart TVs, security cameras, and guest phones—into the same physical Ethernet ports or Wi-Fi SSID.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>The Compromised IoT Lateral Movement Trap</strong>: A smart lightbulb or cheap IP camera running an outdated embedded Linux kernel (with a known vulnerability) is breached from the Internet. Because all devices share a single flat Layer 2 broadcast domain, the compromised camera can sniff cleartext traffic, execute ARP poisoning, and probe Windows SMB file shares on work laptops.</li>
+<li><strong>The Wi-Fi Repeater Throughput Collapse</strong>: Adding a wireless &quot;repeater&quot; or &quot;extender&quot; to fix dead zones. Because Wi-Fi is half-duplex and the repeater shares the same radio channel to receive from the client and retransmit to the router, available bandwidth is instantly cut by <strong>50% or more</strong>, while latency and jitter double.</li>
+<li><strong>Double NAT and Port Forwarding Failure</strong>: An administrator places their own Wi-Fi router behind the ISP's modem-router combo without setting the ISP unit to &quot;Bridge Mode&quot;. Both routers run NAT, creating a <strong>Double NAT</strong> topology that breaks UPnP, VPN tunnels, and incoming port forwards.</li>
+</ol>
+<h2 id="hardware-primitives-distinct-network-roles">Hardware Primitives: Distinct Network Roles</h2>
+<pre class="code"><code>               Incoming WAN (Fiber / Coaxial / DSL)
+                                │
+                                v
+               ┌─────────────────────────────────┐
+               │ 1. Modem / ONT                  │ Layer 1 / Physical Signal Conversion
+               └────────────────┬────────────────┘
+                                │ Ethernet Hand-off
+                                v
+               ┌─────────────────────────────────┐
+               │ 2. Router / Gateway             │ Layer 3 IP Forwarding, NAT, DHCP
+               └────────────────┬────────────────┘
+                                │ Internal LAN Trunk
+                                v
+               ┌─────────────────────────────────┐
+               │ 3. Layer 2 Managed Switch       │ Layer 2 High-Speed Frame Switching
+               └────────┬───────────────┬────────┘
+                        │               │
+                        v               v
+            ┌──────────────────┐   ┌───────────────────────────┐
+            │ Wired Workstation│   │ 4. Wireless Access Point  │ Layer 2 RF Bridge (802.11)
+            └──────────────────┘   └─────────────┬─────────────┘
+                                                 v
+                                        Wireless Laptops / Phones
+</code></pre>
+<h3 id="modem-and-optical-network-terminal-ont">Modem and Optical Network Terminal (ONT)</h3>
+<ul>
+<li><strong>Modem (Modulator/Demodulator)</strong>: Converts analog electrical signals over copper (coaxial DOCSIS or telephone DSL) into digital Ethernet frames.</li>
+<li><strong>ONT (Optical Network Terminal)</strong>: Converts fiber-optic infrared laser pulses (Gigabit Passive Optical Network - GPON) into standard Ethernet.</li>
+<li><strong>Key Trait</strong>: Operates at Layer 1/2. Does not allocate IP addresses or inspect packets.</li>
+</ul>
+<h3 id="router">Router</h3>
+<ul>
+<li><strong>Layer 3 Forwarding Engine</strong>: Connects two or more logically distinct IP networks (typically the public WAN and private LAN).</li>
+<li>Inspects destination IP addresses in packet headers and queries its routing table to forward packets across network interfaces.</li>
+<li>Manages <strong>NAT</strong> (translating private RFC 1918 IPs to the public IP) and hosts the <strong>DHCP server</strong>.</li>
+</ul>
+<h3 id="layer-2-switch-vs-layer-3-switch-vs-hub">Layer 2 Switch vs. Layer 3 Switch vs. Hub</h3>
+<ul>
+<li><strong>Hub (Obsolete Layer 1)</strong>: Repeats incoming bits out of every other physical port. All connected devices share a single <strong>Collision Domain</strong>. If two transmit simultaneously, collisions destroy packets.</li>
+<li><strong>Layer 2 Switch</strong>: Maintains a CAM table. Forwards frames strictly to the physical port mapped to the destination MAC address. Each switch port is an independent, dedicated collision domain operating in <strong>Full Duplex</strong>.</li>
+<li><strong>Layer 3 Switch</strong>: A high-speed hardware switch with built-in routing logic (ASICs). Routes packets between internal subnets at wire speed without bottlenecking an external router.</li>
+</ul>
+<h3 id="wireless-access-point-wap-vs-repeater">Wireless Access Point (WAP) vs. Repeater</h3>
+<ul>
+<li><strong>Wireless Access Point (AP)</strong>: Connects to a switch via physical Cat6 Ethernet and bridges IEEE 802.11 Wi-Fi radio frames to 802.3 Ethernet frames.</li>
+<li><strong>Wi-Fi Repeater</strong>: Connects wirelessly to the main AP and repeats signals. Because a single radio transceiver cannot transmit and receive simultaneously, retransmission cuts maximum throughput in half.</li>
+</ul>
+<h2 id="collision-domains-vs-broadcast-domains">Collision Domains vs. Broadcast Domains</h2>
+<pre class="code"><code>Hub Environment (1 Collision Domain, 1 Broadcast Domain)
+  [Device A] ───┐
+  [Device B] ───┼──&gt; [ HUB ] &lt;─── Broadcasts everything; Collisions occur!
+  [Device C] ───┘
+
+Switch Environment (3 Collision Domains, 1 Broadcast Domain)
+  [Device A] ─── (Full Duplex Line) ──┐
+  [Device B] ─── (Full Duplex Line) ──┼──&gt; [ SWITCH ] &lt;── Microsegmented; Zero Collisions!
+  [Device C] ─── (Full Duplex Line) ──┘                  (Broadcast frames still hit all ports)
+
+Router Environment (Divides Broadcast Domains)
+  [ SWITCH 1 (LAN A) ] ───&gt; [ ROUTER ] &lt;─── [ SWITCH 2 (LAN B) ]
+      (Broadcast Domain A)                     (Broadcast Domain B)
+</code></pre>
+<ol>
+<li><strong>Collision Domain</strong>: A physical segment where simultaneous transmissions collide. Managed switches isolate each port into its own collision domain.</li>
+<li><strong>Broadcast Domain</strong>: The boundary across which Layer 2 broadcast frames (<code>FF:FF:FF:FF:FF:FF</code>, ARP requests) propagate. <strong>Routers do not forward broadcast frames; only routers divide broadcast domains.</strong></li>
+</ol>
+<h2 id="virtual-lans-vlans-and-ieee-802-1q-tagging">Virtual LANs (VLANs) and IEEE 802.1Q Tagging</h2>
+<p>A <strong>VLAN</strong> breaks a single physical switch into multiple logical, isolated broadcast domains. Devices on VLAN 10 cannot communicate with devices on VLAN 20 without traversing a Layer 3 router or firewall.</p>
+<h3 id="the-ieee-802-1q-frame-format">The IEEE 802.1Q Frame Format:</h3>
+<p>To transport multiple VLANs over a single physical cable connecting a switch to a router, Ethernet inserts a 4-byte <strong>802.1Q Tag</strong> into the frame header:</p>
+<pre class="code"><code>Standard Ethernet Frame:
+┌──────────┬──────────┬───────────┬──────────────┬──────────┐
+│ Dst MAC  │ Src MAC  │ EtherType │   Payload    │ FCS/CRC  │
+└──────────┴──────────┴───────────┴──────────────┴──────────┘
+
+802.1Q Tagged Ethernet Frame:
+┌──────────┬──────────┬───────────────────┬───────────┬──────────────┬──────────┐
+│ Dst MAC  │ Src MAC  │ 802.1Q Tag Header │ EtherType │   Payload    │ FCS/CRC  │
+│ (6 bytes)│ (6 bytes)│     (4 bytes)     │ (2 bytes) │ (46-1500 B)  │ (4 bytes)│
+└──────────┴──────────┴─────────┬─────────┴───────────┴──────────────┴──────────┘
+                                │
+          ┌─────────────────────┴─────────────────────┐
+          │  TPID (0x8100)  │ PCP (3b) │ DEI │ VID (12b) │
+          │    (16 bits)    │  (QoS)   │(1b) │(VLAN ID)  │
+          └───────────────────────────────────────────┘
+</code></pre>
+<ul>
+<li><strong>TPID (Tag Protocol Identifier)</strong>: Set to <code>0x8100</code> to indicate an 802.1Q tagged frame.</li>
+<li><strong>PCP (Priority Code Point)</strong>: 3 bits for Layer 2 Quality of Service (QoS) traffic prioritization (voice, video).</li>
+<li><strong>VID (VLAN Identifier)</strong>: 12 bits, allowing <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4094</mn></mrow><annotation encoding="application/x-tex">4094</annotation></semantics></math></span> distinct logical VLANs (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mtext>–</mtext><mn>4094</mn></mrow><annotation encoding="application/x-tex">1–4094</annotation></semantics></math></span>).</li>
+</ul>
+<h3 id="port-types-access-vs-trunk">Port Types: Access vs. Trunk</h3>
+<ol>
+<li><strong>Access Port (Untagged)</strong>: Connected to end-user devices (laptops, printers). The switch tags incoming frames with the port's assigned VLAN ID internally, and strips the 802.1Q tag before transmitting to the client. The client is completely unaware of VLANs.</li>
+<li><strong>Trunk Port (Tagged)</strong>: Connected between switches or between a switch and a router. Retains the 802.1Q tag so multiple VLANs can share a single high-speed physical uplink.</li>
+</ol>
+<h2 id="enterprise-network-segmentation-architecture">Enterprise Network Segmentation Architecture</h2>
+<p>A production network divides traffic into dedicated, firewalled security zones:</p>
+<pre class="code"><code>                                  [ Edge Firewall / Router ]
+                                               │
+                   ┌───────────────────────────┼───────────────────────────┐
+                   │ (VLAN 10: Management)     │ (VLAN 20: Trusted LAN)    │ (VLAN 30: Untrusted IoT)
+                   v                           v                           v
+          Server BMC / IPMI           Workstation / Laptop        Smart TV, Cameras, Alexa
+             10.0.10.0/24                10.0.20.0/24                10.0.30.0/24
+</code></pre>
+<h3 id="segmentation-firewall-rules-inter-vlan-policy">Segmentation Firewall Rules (Inter-VLAN Policy):</h3>
+<ol>
+<li><strong>Management (VLAN 10)</strong>: Restricted strictly to administrative SSH and HTTPS.</li>
+<li><strong>Trusted LAN (VLAN 20)</strong>: Full outbound Internet access; full inbound access to Management.</li>
+<li><strong>Untrusted IoT (VLAN 30)</strong>:
+<ul>
+<li>Outbound access to the Internet allowed (for firmware updates and cloud telemetry).</li>
+<li><strong>Inbound access to VLAN 10 and VLAN 20 is unconditionally DROPPED.</strong></li>
+<li>Prevents an infected camera from scanning internal laptops.</li>
+</ul>
+</li>
+<li><strong>Guest Network (VLAN 40)</strong>: Outbound Internet only. Client Isolation enabled (guests cannot communicate with other guests).</li>
+</ol>
+<h2 id="network-devices-compared">Network Devices compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Feature</th>
+<th style="text-align:left">Unmanaged Hub</th>
+<th style="text-align:left">Layer 2 Switch</th>
+<th style="text-align:left">Layer 3 Switch</th>
+<th style="text-align:left">Router</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Operating Layer</strong></td>
+<td style="text-align:left">Layer 1 (Physical)</td>
+<td style="text-align:left">Layer 2 (Data Link)</td>
+<td style="text-align:left">Layer 2 + Layer 3</td>
+<td style="text-align:left">Layer 3 (Network)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Addressing Used</strong></td>
+<td style="text-align:left">None (Electrical bits)</td>
+<td style="text-align:left">MAC Addresses</td>
+<td style="text-align:left">MAC + IP Addresses</td>
+<td style="text-align:left">IP Addresses</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Collision Domains</strong></td>
+<td style="text-align:left">1 across all ports</td>
+<td style="text-align:left">1 per physical port</td>
+<td style="text-align:left">1 per physical port</td>
+<td style="text-align:left">1 per interface</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Broadcast Domains</strong></td>
+<td style="text-align:left">1 across all ports</td>
+<td style="text-align:left">1 (per VLAN)</td>
+<td style="text-align:left">Multiple (Inter-VLAN)</td>
+<td style="text-align:left">Multiple (Per subnet)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>NAT Support</strong></td>
+<td style="text-align:left">No</td>
+<td style="text-align:left">No</td>
+<td style="text-align:left">Rare</td>
+<td style="text-align:left"><strong>Standard</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Throughput Speed</strong></td>
+<td style="text-align:left">Low (Collisions)</td>
+<td style="text-align:left">Wire speed (Hardware)</td>
+<td style="text-align:left">Wire speed (Hardware ASICs)</td>
+<td style="text-align:left">Software/CPU routing</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="vlan-hopping-via-double-tagging-attack">VLAN Hopping via Double Tagging Attack</h3>
+<ul>
+<li><strong>Symptom</strong>: An attacker on an untrusted access port injects packets directly into a confidential management VLAN without passing through the router firewall.</li>
+<li><strong>Cause</strong>: The attacker crafts a frame with <strong>two</strong> 802.1Q tags: outer tag = Native VLAN (e.g. VLAN 1), inner tag = Target VLAN (e.g. VLAN 10). When the first switch receives it, it strips the outer tag (because native VLAN frames traverse trunks untagged) and forwards the frame across the trunk. The second switch inspects the inner tag and delivers the packet directly into VLAN 10!</li>
+<li><strong>Fix</strong>:
+<ul>
+<li>Never use VLAN 1 for user traffic.</li>
+<li>Set the Native VLAN on trunk ports to an unused dummy VLAN (e.g. VLAN 999).</li>
+<li>Explicitly force tagging of native VLAN frames: <code>vlan dot1q tag native</code>.</li>
+</ul>
+</li>
+</ul>
+<h3 id="ap-isolation-disabling-local-casting">AP Isolation Disabling Local Casting</h3>
+<ul>
+<li><strong>Symptom</strong>: You connect your phone and a Google Chromecast to your home Wi-Fi, but YouTube reports &quot;No devices found&quot;.</li>
+<li><strong>Cause</strong>: The router has <strong>Wireless Client Isolation (AP Isolation)</strong> enabled. The access point blocks Layer 2 communication between any two wireless clients, preventing mDNS multicast discovery (<code>224.0.0.251:5353</code>) and direct streaming.</li>
+<li><strong>Fix</strong>: Disable AP Isolation on your primary trusted Wi-Fi SSID; keep it enabled strictly on the Guest Wi-Fi network.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><a href="/docs/networking/foundations/protocol-stacks-and-the-osi-model/" class="wikilink">Protocol stacks and the OSI model</a></li>
+<li><a href="/docs/networking/foundations/ethernet-switching-and-arp/" class="wikilink">Ethernet, switching and ARP</a></li>
+<li><a href="/docs/networking/addressing/ipv4-and-ipv6-addressing/" class="wikilink">IPv4 and IPv6 addressing</a></li>
+<li><a href="/docs/networking/routing/routing-gateways-and-mtu/" class="wikilink">Routing, gateways and MTU</a></li>
+<li><a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/" class="wikilink">Firewalls and stateful filtering</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-hierarchy-and-records/">DNS hierarchy and records</a><p>How the global DNS database is organised into zones, which servers answer for them and what each record type does.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-resolution-caching-and-security/">DNS resolution, caching and security</a><p>How a lookup is resolved step by step, where it is cached, and how DNS is attacked and protected.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/nixos/host-services-hardware-and-state/">Host services, hardware and state</a><p>Where a declarative NixOS configuration meets drivers and mutable machine state.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/ip-privacy-geolocation-and-ddos/">IP privacy, geolocation and DDoS</a><p>What a public IP address does and does not reveal, and how denial-of-service attacks work.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/foundations/ethernet-switching-and-arp/">Ethernet, switching and ARP</a><p>How frames move inside a local network and how ARP maps IP addresses to MAC addresses.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/addressing/subnetting-cidr-and-vlsm/">Subnetting, CIDR and VLSM</a><p>How to split an address block into subnets, with the binary arithmetic and worked calculations.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#hardware-primitives-distinct-network-roles">Hardware Primitives: Distinct Network Roles</a></li><li class="l3"><a href="#modem-and-optical-network-terminal-ont">Modem and Optical Network Terminal (ONT)</a></li><li class="l3"><a href="#router">Router</a></li><li class="l3"><a href="#layer-2-switch-vs-layer-3-switch-vs-hub">Layer 2 Switch vs. Layer 3 Switch vs. Hub</a></li><li class="l3"><a href="#wireless-access-point-wap-vs-repeater">Wireless Access Point (WAP) vs. Repeater</a></li><li class="l2"><a href="#collision-domains-vs-broadcast-domains">Collision Domains vs. Broadcast Domains</a></li><li class="l2"><a href="#virtual-lans-vlans-and-ieee-802-1q-tagging">Virtual LANs (VLANs) and IEEE 802.1Q Tagging</a></li><li class="l3"><a href="#the-ieee-802-1q-frame-format">The IEEE 802.1Q Frame Format:</a></li><li class="l3"><a href="#port-types-access-vs-trunk">Port Types: Access vs. Trunk</a></li><li class="l2"><a href="#enterprise-network-segmentation-architecture">Enterprise Network Segmentation Architecture</a></li><li class="l3"><a href="#segmentation-firewall-rules-inter-vlan-policy">Segmentation Firewall Rules (Inter-VLAN Policy):</a></li><li class="l2"><a href="#network-devices-compared">Network Devices compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#vlan-hopping-via-double-tagging-attack">VLAN Hopping via Double Tagging Attack</a></li><li class="l3"><a href="#ap-isolation-disabling-local-casting">AP Isolation Disabling Local Casting</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nix on Windows and WSL · garden</title>
+<meta name="description" content="Why Nix needs WSL on Windows, and how to set that up.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/other-platforms/nix-on-windows-and-wsl/">
+<meta property="og:title" content="Nix on Windows and WSL">
+<meta property="og:description" content="Why Nix needs WSL on Windows, and how to set that up.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/other-platforms/nix-on-windows-and-wsl/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/other-platforms/">Nix on other platforms</a><i>/</i><span>Nix on Windows and WSL</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>6 min read</span></div><h1>Nix on Windows and WSL</h1><p class="lede">Why Nix needs WSL on Windows, and how to set that up.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/nix/">nix</a><a href="/tags/windows/">windows</a><a href="/tags/wsl/">wsl</a><a href="/tags/wsl2/">wsl2</a><a href="/tags/nixos-wsl/">nixos-wsl</a><a href="/tags/ntfs/">ntfs</a><a href="/tags/win32/">win32</a><a href="/tags/hyper-v/">hyper-v</a><a href="/tags/pe-coff/">pe-coff</a></span></div></header>
+<div class="prose"><p>Running Nix on Microsoft Windows presents a fundamental architectural impedance mismatch: the Windows NT kernel, NTFS filesystem, and Portable Executable (PE/COFF) binary formats lack the core POSIX primitives upon which Nix's calculus is constructed. Consequently, modern software engineering on Windows does not attempt native Win32 execution; it uses <strong>Windows Subsystem for Linux (WSL2)</strong>, running Nix and NixOS as a native Linux guest inside a Hyper-V micro-virtual machine.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Developers familiar with tools like Node.js, Python, or Git assume that a native <code>nix.exe</code> binary should exist for Windows, compiling software directly into <code>C:\nix\store</code>.</p>
+<h3 id="failure-modes-of-native-windows-packaging">Failure Modes of Native Windows Packaging</h3>
+<ol>
+<li><strong>The NTFS Case-Insensitivity Collision</strong>: By default, NTFS treats file paths as case-insensitive (<code>README.md</code> and <code>readme.md</code> point to the identical file). In an Input-Addressed Nix store, two distinct derivation hashes that differ only by case (or package names differing in capitalization) contend for the same directory, causing catastrophic store corruption.</li>
+<li><strong>The Missing <code>DT_RUNPATH</code> and Windows DLL Hell</strong>: Windows PE/COFF binaries (<code>.exe</code> and <code>.dll</code>) have no concept of an ELF <code>DT_RUNPATH</code>. The Windows dynamic library loader resolves <code>.dll</code> dependencies by scanning:
+<ul>
+<li>The directory containing the executable.</li>
+<li>The system directory (<code>C:\Windows\System32</code>).</li>
+<li>The ambient global <code>PATH</code> environment variable.
+Because library resolution falls back to global paths, having two applications depend on conflicting versions of <code>libssl.dll</code> inevitably breaks one or both (the classic &quot;DLL Hell&quot; that Nix eliminates on Unix).</li>
+</ul>
+</li>
+<li><strong>The 9P Filesystem Performance Abyss (<code>/mnt/c/</code>)</strong>: Developers running Nix inside WSL2 frequently clone repositories into <code>/mnt/c/Users/Name/Projects</code> to access them from Windows IDEs. Because <code>/mnt/c/</code> routes through the 9P network filesystem protocol across the VM boundary, file I/O operations (like <code>git status</code> or <code>nix build</code>) run <strong>10x to 50x slower</strong> than native Linux ext4.</li>
+</ol>
+<h2 id="fundamental-architectural-barriers-to-native-win32-nix">Fundamental Architectural Barriers to Native Win32 Nix</h2>
+<p>The purely functional deployment model requires specific OS kernel invariants that the native Windows Win32 subsystem cannot provide:</p>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| Five Insoluble Incompatibilities with Native Win32                      |
+|                                                                         |
+| 1. Path Syntax Invariants   : Backslashes (\) &amp; drive letters (C:\)     |
+| 2. Symlink Permissions       : SeCreateSymbolicLinkPrivilege requirement|
+| 3. Filesystem Invariants     : Forbidden characters (: * ? &quot; &lt; &gt; |)     |
+| 4. Process Fork-Exec Model   : Absence of lightweight POSIX fork()      |
+| 5. Binary Linkage Model      : PE/COFF lacks per-binary isolated search |
++-------------------------------------------------------------------------+
+</code></pre>
+<h3 id="fixed-path-length-invariants">Fixed Path Length Invariants</h3>
+<p>Store path calculus requires exact byte-for-byte reproducibility:</p>
+<ul>
+<li>Nix store paths rely on a standardized prefix: <code>/nix/store/</code> (11 characters) + 32-character hash + <code>-</code> + package name.</li>
+<li>On Windows, paths require drive letter qualification (<code>C:\nix\store\</code> or <code>\\?\Volume{GUID}\</code>). Shifting prefix lengths across drives invalidates standardized string lengths (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>P</mi><mtext>len</mtext></msub></mrow><annotation encoding="application/x-tex">P_{\text{len}}</annotation></semantics></math></span>) and corrupts binary patches.</li>
+</ul>
+<h3 id="forbidden-characters-in-ntfs">Forbidden Characters in NTFS</h3>
+<p>Nix derivations frequently generate store filenames containing colons (<code>:</code>), equal signs (<code>=</code>), or at-symbols (<code>@</code>) (e.g. <code>inner.drv</code> fingerprints or lockfiles). The Windows NT kernel explicitly forbids <code>:</code>, <code>*</code>, <code>?</code>, <code>&quot;</code>, <code>&lt;</code>, <code>&gt;</code>, and <code>|</code> in filenames.</p>
+<h3 id="missing-kernel-sandboxing-namespaces">Missing Kernel Sandboxing Namespaces</h3>
+<p>Nix requires private mount, network, IPC, and user namespaces (<code>CLONE_NEWNS</code>, <code>CLONE_NEWUSER</code>, <code>CLONE_NEWNET</code>) to enforce build isolation. Windows lacks fine-grained unprivileged namespaces, making hermetic builds impossible on bare Win32.</p>
+<h2 id="the-production-solution-wsl2-architecture">The Production Solution: WSL2 Architecture</h2>
+<p><strong>WSL2</strong> completely abandons the system call translation layer used by WSL1 in favor of a <strong>lightweight Type-1 Hyper-V microVM</strong>:</p>
+<pre class="code"><code>Windows 11 Host OS
+  ├── Windows Subsystem for Linux Core Service (wsl.exe)
+  ├── Hyper-V Hypervisor Layer (Type-1)
+  │     │
+  │     v
+  │   WSL2 Utility MicroVM (&lt;1s Cold Boot Time)
+  │     ├── Native Linux Kernel (Compiled by Microsoft with D3D12 vGPU)
+  │     ├── Virtual Ext4 Filesystem (ext4.vhdx virtual hard disk)
+  │     │     └── /nix/store/ (100% Native POSIX File &amp; Namespace Semantics)
+  │     ├── WSLg Container (Weston Wayland Compositor)
+  │     └── 9P / VirtioFS Client ──(Inter-VM Socket)──&gt; C:\ Drives (/mnt/c)
+  │
+  └── Windows GUI Desktop (RDP / DirectX 12 Display Integration)
+</code></pre>
+<h3 id="architectural-traits-of-wsl2">Architectural Traits of WSL2:</h3>
+<ol>
+<li><strong>Real Linux Kernel</strong>: Runs a genuine, Microsoft-maintained Linux kernel (version 6.x) with full support for namespaces, cgroups v2, and <code>seccomp</code>.</li>
+<li><strong>Native Ext4 Filesystem</strong>: Software builds execute inside a virtual disk image (<code>ext4.vhdx</code>), providing full POSIX file permission modes (<code>0555</code>/<code>0444</code>), case-sensitivity, and high-performance NVMe I/O.</li>
+<li><strong>WSLg (GUI Application Passthrough)</strong>: Runs a companion system container hosting Weston. Wayland client sockets (<code>/mnt/wslg/runtime-dir/wayland-0</code>) are shared into the user environment, seamlessly forwarding Linux GUI and Wayland windows to the Windows desktop.</li>
+<li><strong>Hardware Acceleration</strong>: Exposes host GPU compute and graphics to Linux Mesa via the <code>/dev/dxg</code> DirectX kernel module.</li>
+</ol>
+<h2 id="nixos-wsl-nixos-wsl">NixOS-WSL (<code>nixos-wsl</code>)</h2>
+<p>Rather than running standalone Nix on top of Ubuntu WSL, the community developed <strong>NixOS-WSL</strong>, allowing Windows users to run a full declarative NixOS distribution inside WSL2.</p>
+<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># flake.nix for NixOS-WSL</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  inputs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    nixpkgs</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">url</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "github:NixOS/nixpkgs/nixos-24.11"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    nixos-wsl</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">url</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "github:nix-community/NixOS-WSL"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  };</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  outputs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> { self</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">,</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> nixpkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">,</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> nixos-wsl</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">,</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> ... </span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}: {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    nixosConfigurations</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">wsl</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70"> nixpkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">lib</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">nixosSystem</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">      system</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "x86_64-linux"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">      modules</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [</span></span>
+<span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">        nixos-wsl</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">nixosModules</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">default</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">        {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">          wsl</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">            enable</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">            defaultUser</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "alice"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">            startMenuLaunchers</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">; </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Adds Linux apps to Windows Start Menu</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">            interop</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">includePath</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> false</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">; </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Prevents Windows PATH pollution!</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">          };</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">          system</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">stateVersion</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "24.11"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">        }</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">      ];</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    };</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  };</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span>
+<span class="line"></span></code></pre><h3 id="how-nixos-wsl-initializes-without-systemd-pid-1">How NixOS-WSL Initializes Without Systemd PID 1:</h3>
+<p>Traditional NixOS relies on <code>systemd</code> as PID 1. Earlier versions of WSL executed a custom Microsoft init binary. Modern WSL2 supports native systemd via <code>/etc/wsl.conf</code>:</p>
+<pre data-lang="ini" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">[boot]</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">systemd</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">=true</span></span>
+<span class="line"></span></code></pre><p>NixOS-WSL configures systemd as PID 1, allowing standard NixOS services (<code>sshd</code>, <code>docker</code>, <code>postgresql</code>) to run identically to a physical bare-metal server.</p>
+<h2 id="windows-execution-models-compared">Windows Execution Models compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Capability</th>
+<th style="text-align:left">Native Win32 (Cygwin/MSYS2)</th>
+<th style="text-align:left">WSL 1</th>
+<th style="text-align:left">WSL 2 (NixOS-WSL)</th>
+<th style="text-align:left">Dedicated Linux Hyper-V VM</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Kernel Primitive</strong></td>
+<td style="text-align:left">Win32 emulation layer</td>
+<td style="text-align:left">Syscall translation</td>
+<td style="text-align:left"><strong>Real Linux Kernel (VM)</strong></td>
+<td style="text-align:left">Real Linux Kernel (VM)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Filesystem Semantics</strong></td>
+<td style="text-align:left">NTFS (Case-insensitive)</td>
+<td style="text-align:left">Emulated POSIX</td>
+<td style="text-align:left"><strong>Native ext4.vhdx</strong></td>
+<td style="text-align:left">Virtual Disk (.vhdx)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Build Isolation</strong></td>
+<td style="text-align:left">None (Leaked host state)</td>
+<td style="text-align:left">Broken namespaces</td>
+<td style="text-align:left"><strong>Full Namespace Sandbox</strong></td>
+<td style="text-align:left">Full Namespace Sandbox</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>I/O Performance</strong></td>
+<td style="text-align:left">High on C:, no store</td>
+<td style="text-align:left">Slow on emulated ops</td>
+<td style="text-align:left"><strong>Sub-millisecond on ext4</strong></td>
+<td style="text-align:left">Native VM performance</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>GUI App Support</strong></td>
+<td style="text-align:left">Native Win32</td>
+<td style="text-align:left">None</td>
+<td style="text-align:left"><strong>WSLg (Native Wayland)</strong></td>
+<td style="text-align:left">VNC / RDP</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Nix Flake Support</strong></td>
+<td style="text-align:left">Completely Broken</td>
+<td style="text-align:left">Unstable / Crashes</td>
+<td style="text-align:left"><strong>100% Native Compatibility</strong></td>
+<td style="text-align:left">100% Native Compatibility</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-windows-path-pollution-hazard">The Windows <code>PATH</code> Pollution Hazard</h3>
+<ul>
+<li><strong>Symptom</strong>: Running <code>nix build</code> or bash scripts inside WSL fails with bizarre errors: <code>node: command not found</code> (or executing an unintended Windows <code>.exe</code> instead of a Linux package).</li>
+<li><strong>Cause</strong>: By default, WSL imports all system directories from the Windows host <code>$PATH</code> (e.g. <code>/mnt/c/Program Files/nodejs/node.exe</code>). This breaks Nix hermeticity and injects host impurities into developer shells.</li>
+<li><strong>Fix</strong>: In <code>/etc/wsl.conf</code> (or via <code>wsl.interop.includePath = false;</code> in NixOS-WSL), disable Windows PATH inheritance:<pre data-lang="ini" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">[interop]</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">appendWindowsPath</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = false</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h3 id="git-crlf-line-ending-corruption">Git CRLF Line Ending Corruption</h3>
+<ul>
+<li><strong>Symptom</strong>: You clone a Nix project inside Windows Git, enter WSL2, and running <code>nix develop</code> or a derivation script fails with: <code>syntax error: unexpected end of file</code> or <code>/bin/sh^M: bad interpreter</code>.</li>
+<li><strong>Cause</strong>: Windows Git automatically converts LF (Unix) line endings to CRLF (Windows). Bash treats carriage return (<code>\r</code> or <code>^M</code>) as a literal command character rather than whitespace, corrupting shebangs and derivation scripts.</li>
+<li><strong>Rule</strong>: Always clone Git repositories <em>inside</em> the WSL2 Linux environment using Linux Git, or enforce <code>autocrlf = input</code> in <code>~/.gitconfig</code>:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">git</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> config</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --global</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> core.autocrlf</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> input</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h3 id="the-expanding-vhdx-disk-space-leak">The Expanding VHDX Disk Space Leak</h3>
+<ul>
+<li><strong>Symptom</strong>: You run <code>nix-collect-garbage -d</code> inside WSL2, freeing 50 GiB of <code>/nix/store/</code> files, but the Windows host drive remains completely full.</li>
+<li><strong>Cause</strong>: The virtual disk file <code>ext4.vhdx</code> expands dynamically as blocks are written, but the Hyper-V virtual disk engine <strong>never automatically shrinks the file</strong> when blocks are freed inside Linux.</li>
+<li><strong>Fix</strong>: Shut down WSL and compact the VHDX using Windows <code>diskpart</code>:<pre class="code"><code>wsl --shutdown
+diskpart
+select vdisk file=&quot;C:\Users\Username\AppData\Local\Packages\...\ext4.vhdx&quot;
+compact vdisk
+</code></pre>
+</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/fundamentals/nix-mental-model/" class="wikilink">Nix Mental Model</a></li>
+<li><a href="/docs/nix/other-platforms/nix-on-other-linux-distributions/" class="wikilink">Nix on other Linux distributions</a></li>
+<li><a href="/docs/nix/other-platforms/nix-on-macos/" class="wikilink">Nix on macOS</a></li>
+<li><a href="/docs/nix/fundamentals/nix-build-graph-caches-and-trust/" class="wikilink">Nix Build Graph, Caches, and Trust</a></li>
+<li><a href="/docs/nix/packaging/elf-binaries-and-patchelf/" class="wikilink">ELF binaries and patchelf</a></li>
+<li><a href="/docs/nix/nixos/nixos-modules/" class="wikilink">NixOS modules</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/build-dynamism-ifd-and-incremental-compilation/">Build Dynamism, IFD, and Incremental Compilation</a><p>Nix plans the whole build before running it, which allows parallelism but rules out file-level incremental builds. Import from derivation and dynamic derivations work around that.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/content-addressing-trust-and-equivalence-classes/">Content-Addressing, Trust, and Equivalence Classes</a><p>Why input-addressed stores are unsafe to share between untrusted users, what content-addressing fixes, and why it has proved hard to ship.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/flakes-and-inputs/">Flakes and Inputs</a><p>Flakes give a Nix project pinned inputs, a lockfile and standard outputs. This covers the schema, flake.lock, follows and the Git rules.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/operations/generations-profiles-and-garbage-collection/">Generations, profiles and garbage collection</a><p>How Nix tracks generations and GC roots, and why garbage collection can never remove something in use.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/other-platforms/nix-on-macos/">Nix on macOS</a><p>Running Nix on Darwin: the XNU kernel, Mach-O, the sealed APFS volume and nix-darwin.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/other-platforms/nix-on-other-linux-distributions/">Nix on other Linux distributions</a><p>Using Nix as a package manager next to apt, dnf or pacman.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/references/">References</a><p>Standards, kernel documentation, POSIX references and official manuals behind the Linux and Nix notes.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#failure-modes-of-native-windows-packaging">Failure Modes of Native Windows Packaging</a></li><li class="l2"><a href="#fundamental-architectural-barriers-to-native-win32-nix">Fundamental Architectural Barriers to Native Win32 Nix</a></li><li class="l3"><a href="#fixed-path-length-invariants">Fixed Path Length Invariants</a></li><li class="l3"><a href="#forbidden-characters-in-ntfs">Forbidden Characters in NTFS</a></li><li class="l3"><a href="#missing-kernel-sandboxing-namespaces">Missing Kernel Sandboxing Namespaces</a></li><li class="l2"><a href="#the-production-solution-wsl2-architecture">The Production Solution: WSL2 Architecture</a></li><li class="l3"><a href="#architectural-traits-of-wsl2">Architectural Traits of WSL2:</a></li><li class="l2"><a href="#nixos-wsl-nixos-wsl">NixOS-WSL (nixos-wsl)</a></li><li class="l3"><a href="#how-nixos-wsl-initializes-without-systemd-pid-1">How NixOS-WSL Initializes Without Systemd PID 1:</a></li><li class="l2"><a href="#windows-execution-models-compared">Windows Execution Models compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-windows-path-pollution-hazard">The Windows PATH Pollution Hazard</a></li><li class="l3"><a href="#git-crlf-line-ending-corruption">Git CRLF Line Ending Corruption</a></li><li class="l3"><a href="#the-expanding-vhdx-disk-space-leak">The Expanding VHDX Disk Space Leak</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

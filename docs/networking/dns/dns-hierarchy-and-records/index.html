@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DNS hierarchy and records · garden</title>
+<meta name="description" content="How the global DNS database is organised into zones, which servers answer for them and what each record type does.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/dns/dns-hierarchy-and-records/">
+<meta property="og:title" content="DNS hierarchy and records">
+<meta property="og:description" content="How the global DNS database is organised into zones, which servers answer for them and what each record type does.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/dns/dns-hierarchy-and-records/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><a href="/docs/networking/dns/">DNS</a><i>/</i><span>DNS hierarchy and records</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>7 min read</span></div><h1>DNS hierarchy and records</h1><p class="lede">How the global DNS database is organised into zones, which servers answer for them and what each record type does.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/networking/">networking</a><a href="/tags/dns/">dns</a><a href="/tags/fqdn/">fqdn</a><a href="/tags/cname/">cname</a><a href="/tags/mx/">mx</a><a href="/tags/txt/">txt</a><a href="/tags/ttl/">ttl</a><a href="/tags/anycast/">anycast</a><a href="/tags/root-servers/">root-servers</a></span></div></header>
+<div class="prose"><p>The Domain Name System (DNS, RFC 1034 / RFC 1035) is the global, distributed, hierarchical database that translates human-memorable domain names (e.g. <code>nixos.org</code>) into machine-routable IP addresses (e.g. <code>142.250.190.46</code> or <code>2606:2800:220:1::</code>). Because no single server could withstand global query volume, DNS partitions its database across millions of authoritative servers linked by delegation.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many beginners assume DNS is a single giant Excel spreadsheet or centralized database in California that receives every lookup request made on the Internet.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>The CNAME Zone Apex Violation (RFC 1912)</strong>: A developer attempts to point their root domain (<code>company.com</code>) to an AWS CloudFront or Heroku URL by creating a <code>CNAME</code> record at the root. Suddenly, all corporate email stops working. Because RFC 1912 mandates that if a node has a CNAME record, <strong>no other record types (including MX and NS) can exist at that node</strong>, mail servers can no longer resolve the domain's MX records.</li>
+<li><strong>The 48-Hour TTL Stasis Trap</strong>: A company schedules a server migration at midnight. They update their public <code>A</code> record, but traffic continues hitting the old server for two full days. They failed to realize their previous record had a <strong>Time-To-Live (TTL)</strong> of 172,800 seconds (48 hours). Recursive resolvers around the world refused to query the authoritative server until their local cache timer expired.</li>
+<li><strong>Confusing Resolution with Reachability</strong>: A user verifies that <code>dig myapp.com</code> returns <code>192.168.1.50</code>, but complains that external users cannot access the site. Resolving a domain name proves only that the DNS database responded; it does <strong>not</strong> establish that the server is powered on, listening, or reachable through routing and firewalls.</li>
+</ol>
+<h2 id="the-distributed-dns-hierarchy">The Distributed DNS Hierarchy</h2>
+<p>The DNS database is structured as an inverted tree originating at the <strong>Root Domain</strong> (<code>.</code>):</p>
+<pre class="code"><code>                                      [ The DNS Root: . ]
+                                (13 Logical Anycast Clusters)
+                                              │
+                   ┌──────────────────────────┴──────────────────────────┐
+                   v                                                     v
+          [ Generic TLDs ]                                      [ Country-Code TLDs ]
+       .com, .org, .net, .edu                                      .in, .uk, .de, .io
+                   │                                                     │
+                   v                                                     v
+     [ Authoritative Nameserver ]                          [ Authoritative Nameserver ]
+          ns1.cloudflare.com                                    ns1.nic.in
+       (Zone: nixos.org, github.com)                         (Zone: gov.in, iitd.ac.in)
+</code></pre>
+<h3 id="the-root-zone">The Root Zone (<code>.</code>)</h3>
+<ul>
+<li>Denoted by an invisible trailing dot at the end of every Fully Qualified Domain Name (FQDN): <code>nixos.org.</code>.</li>
+<li>Coordinated by IANA / ICANN.</li>
+<li>Composed of <strong>13 logical root server identifiers</strong> (<code>a.root-servers.net</code> through <code>m.root-servers.net</code>).</li>
+<li><strong>Anycast BGP Routing</strong>: Although there are only 13 IP addresses, each address is broadcast globally via BGP Anycast across thousands of physical server nodes in hundreds of data centers worldwide, delivering sub-millisecond query responses and resilience against volumetric DDoS attacks.</li>
+</ul>
+<h3 id="top-level-domain-tld-nameservers">Top-Level Domain (TLD) Nameservers</h3>
+<ul>
+<li>Maintain authoritative registries for specific domain endings:
+<ul>
+<li><strong>gTLDs (Generic)</strong>: Managed by registry operators (e.g. Verisign operates <code>.com</code> and <code>.net</code>).</li>
+<li><strong>ccTLDs (Country-Code)</strong>: Managed by national registry authorities (e.g. NIXI operates <code>.in</code>).</li>
+</ul>
+</li>
+</ul>
+<h3 id="authoritative-nameservers">Authoritative Nameservers</h3>
+<ul>
+<li>The definitive, final source of truth for a registered domain.</li>
+<li>When you purchase a domain and configure DNS records on Cloudflare, AWS Route 53, or Namecheap, you are writing zone records into that domain's designated Authoritative Nameservers.</li>
+</ul>
+<h3 id="recursive-resolvers-recursor-cache">Recursive Resolvers (Recursor / Cache)</h3>
+<ul>
+<li>Servers operated by ISPs or public providers (e.g. <code>1.1.1.1</code>, <code>8.8.8.8</code>, <code>9.9.9.9</code>).</li>
+<li>Do not hold authoritative records; their sole job is to query the hierarchy on behalf of client devices (stub resolvers), cache the responses, and return the resolved IP.</li>
+</ul>
+<h2 id="essential-dns-resource-record-types">Essential DNS Resource Record Types</h2>
+<p>A DNS zone file is a text configuration composed of standardized Resource Records (RFC 1035):</p>
+<pre class="code"><code>nixos.org.    300    IN    A        142.250.190.46
+nixos.org.    300    IN    AAAA     2606:2800:220:1::
+docs          300    IN    CNAME    nixos.org.
+nixos.org.    3600   IN    MX   10  mail.nixos.org.
+nixos.org.    3600   IN    TXT      &quot;v=spf1 include:_spf.google.com ~all&quot;
+</code></pre>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Record Type</th>
+<th style="text-align:left">RFC</th>
+<th style="text-align:left">Full Name</th>
+<th style="text-align:left">Functional Payload</th>
+<th style="text-align:left">Primary Engineering Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>A</strong></td>
+<td style="text-align:left">RFC 1035</td>
+<td style="text-align:left">IPv4 Address</td>
+<td style="text-align:left">32-bit IPv4 string</td>
+<td style="text-align:left">Maps hostname to IPv4 address</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>AAAA</strong></td>
+<td style="text-align:left">RFC 3596</td>
+<td style="text-align:left">IPv6 Address</td>
+<td style="text-align:left">128-bit IPv6 string</td>
+<td style="text-align:left">Maps hostname to IPv6 address</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>CNAME</strong></td>
+<td style="text-align:left">RFC 1035</td>
+<td style="text-align:left">Canonical Name</td>
+<td style="text-align:left">Target domain name</td>
+<td style="text-align:left">Alias pointing one hostname to another</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>MX</strong></td>
+<td style="text-align:left">RFC 1035</td>
+<td style="text-align:left">Mail Exchanger</td>
+<td style="text-align:left">Priority integer + Hostname</td>
+<td style="text-align:left">Routes incoming domain email to MTAs</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>TXT</strong></td>
+<td style="text-align:left">RFC 1464</td>
+<td style="text-align:left">Text String</td>
+<td style="text-align:left">Arbitrary text payload</td>
+<td style="text-align:left">SPF, DKIM, DMARC, &amp; domain ownership</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>NS</strong></td>
+<td style="text-align:left">RFC 1035</td>
+<td style="text-align:left">Name Server</td>
+<td style="text-align:left">Authoritative host</td>
+<td style="text-align:left">Delegates zone authority to nameservers</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>PTR</strong></td>
+<td style="text-align:left">RFC 1035</td>
+<td style="text-align:left">Pointer</td>
+<td style="text-align:left">Hostname string</td>
+<td style="text-align:left">Reverse DNS (maps IP back to domain)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>SOA</strong></td>
+<td style="text-align:left">RFC 1035</td>
+<td style="text-align:left">Start of Authority</td>
+<td style="text-align:left">Serial, refresh, retry timers</td>
+<td style="text-align:left">Zone administrative metadata</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>SRV</strong></td>
+<td style="text-align:left">RFC 2782</td>
+<td style="text-align:left">Service Locator</td>
+<td style="text-align:left">Priority, weight, port, target</td>
+<td style="text-align:left">Locates daemons (SIP, LDAP, Minecraft)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>CAA</strong></td>
+<td style="text-align:left">RFC 6844</td>
+<td style="text-align:left">Cert Authority Auth</td>
+<td style="text-align:left">CA identifier (<code>letsencrypt.org</code>)</td>
+<td style="text-align:left">Dictates which CAs can issue TLS certs</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="the-mechanics-of-time-to-live-ttl-and-propagation">The Mechanics of Time-To-Live (TTL) and Propagation</h2>
+<p>The <strong>TTL (Time-To-Live)</strong> is a 32-bit integer in the DNS record header defining how many seconds a recursive resolver is permitted to cache the answer before discarding it.</p>
+<pre class="code"><code>Authoritative Nameserver (Record configured with TTL = 300)
+                     │
+                     v (Initial Query: Cache Miss)
+           Recursive Resolver (1.1.1.1)
+           Caches record: TTL counter counts down (299, 298... 0)
+                     │
+         ┌───────────┴───────────┐
+         v                       v
+     Client A                 Client B
+  (Gets response)          (Queries at t=60s; Cache Hit!
+                            Resolver returns cached answer instantly;
+                            Does NOT query Authoritative server!)
+</code></pre>
+<h3 id="the-48-hour-dns-propagation-myth">The &quot;48-Hour DNS Propagation&quot; Myth</h3>
+<p>Industry jargon often claims that updating a DNS record requires &quot;24 to 48 hours to propagate across the world&quot;.</p>
+<ul>
+<li><strong>The Technical Reality</strong>: DNS does not &quot;propagate&quot; by pushing data outwards. Recursive resolvers pull data on demand.</li>
+<li>If your existing record has a <strong>TTL of 300 seconds (5 minutes)</strong>, every resolver on Earth will flush the old record and query the new record <strong>within exactly 5 minutes</strong>.</li>
+<li><strong>Where the 48-Hour Myth Comes From</strong>: Updating your domain's <strong>NS (Name Server) records</strong> at the registrar modifies the parent TLD nameserver. TLD registries traditionally enforce fixed TTLs of 24 to 48 hours for zone delegations.</li>
+</ul>
+<h2 id="reverse-dns-rdns-and-the-in-addr-arpa-zone">Reverse DNS (rDNS) and the <code>in-addr.arpa</code> Zone</h2>
+<p>Standard DNS maps names to IPs (Forward Lookup). Security tools, anti-spam engines, and traceroute rely on <strong>Reverse DNS (rDNS)</strong> to map an IP address back to its verified hostname using <strong>PTR Records</strong>.</p>
+<h3 id="the-reversed-octet-architecture">The Reversed Octet Architecture:</h3>
+<p>Because DNS evaluates hierarchy from right to left, IP addresses must be reversed:</p>
+<ul>
+<li>Target IPv4: <code>203.0.113.195</code></li>
+<li>Reversed String: <code>195.113.0.203</code></li>
+<li>Appended to Special TLD: <strong><code>195.113.0.203.in-addr.arpa.</code></strong></li>
+<li>Resolves to: <code>mail.company.com.</code></li>
+</ul>
+<p><strong>Mail Server Invariant</strong>: Public mail servers (e.g. Gmail, Outlook) drop incoming emails from any IP address whose reverse DNS (<code>PTR</code>) does not match its forward DNS (<code>A</code>) record and SMTP banner (<code>FCrDNS - Forward-Confirmed reverse DNS</code>).</p>
+<h2 id="record-behaviors-compared">Record Behaviors compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Record Type</th>
+<th style="text-align:left">Target Value</th>
+<th style="text-align:center">Multiple Records Allowed?</th>
+<th style="text-align:center">Apex (<code>@</code>) Compatible?</th>
+<th style="text-align:left">Traversal Overhead</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>A / AAAA</strong></td>
+<td style="text-align:left">Raw IP Address</td>
+<td style="text-align:center"><strong>Yes (Round-Robin DNS)</strong></td>
+<td style="text-align:center"><strong>Yes</strong></td>
+<td style="text-align:left">1 Query</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>CNAME</strong></td>
+<td style="text-align:left">Target Domain Name</td>
+<td style="text-align:center"><strong>No (Exclusive)</strong></td>
+<td style="text-align:center"><strong>NO (RFC 1912 Violation)</strong></td>
+<td style="text-align:left">2 Queries (Iterative lookup)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>ALIAS / ANAME</strong></td>
+<td style="text-align:left">Hostname (Dynamic IP)</td>
+<td style="text-align:center">Yes</td>
+<td style="text-align:center"><strong>Yes (Flattens to A at edge)</strong></td>
+<td style="text-align:left">1 Query to client</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>PTR</strong></td>
+<td style="text-align:left">FQDN Hostname</td>
+<td style="text-align:center">Yes (Discouraged)</td>
+<td style="text-align:center">N/A (Special <code>.arpa</code> zone)</td>
+<td style="text-align:left">1 Query</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-cname-flattening-requirement-at-zone-apex">The CNAME Flattening Requirement at Zone Apex</h3>
+<ul>
+<li><strong>Symptom</strong>: You host a frontend on Vercel or Cloudflare Pages and need to point <code>mydomain.com</code> (the root zone apex) to <code>cname.vercel-dns.com</code>. Your DNS provider rejects the record.</li>
+<li><strong>Cause</strong>: Creating a CNAME at the apex breaks the zone's mandatory SOA and NS records.</li>
+<li><strong>Fix</strong>: Use modern managed DNS providers (Cloudflare, Route 53) that support <strong>CNAME Flattening</strong> (also known as <code>ALIAS</code> or <code>ANAME</code> virtual records). The provider resolves the target CNAME in the background and responds to public clients with direct, flattened <code>A</code>/<code>AAAA</code> records at the root.</li>
+</ul>
+<h3 id="pre-migration-high-ttl-trap">Pre-Migration High TTL Trap</h3>
+<ul>
+<li><strong>Symptom</strong>: You plan a critical infrastructure cutover for Saturday night. You change your A record, but 50% of your users continue routing to the decommissioned data center throughout Sunday.</li>
+<li><strong>Cause</strong>: The DNS record had a default TTL of 86,400 seconds (24 hours).</li>
+<li><strong>Fix</strong>:
+<ol>
+<li><strong>72 hours before migration</strong>: Lower the TTL of the record to <strong>60 seconds</strong>.</li>
+<li>Wait for the previous 24-hour cache to expire across all global resolvers.</li>
+<li><strong>During migration</strong>: Update the IP address. Worldwide cutover occurs within 60 seconds.</li>
+<li><strong>Post-migration</strong>: Restore TTL to a healthy default (e.g. 3600 seconds) to reduce DNS query load.</li>
+</ol>
+</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><a href="/docs/networking/dns/dns-resolution-caching-and-security/" class="wikilink">DNS resolution, caching and security</a></li>
+<li><a href="/docs/networking/addressing/ipv4-and-ipv6-addressing/" class="wikilink">IPv4 and IPv6 addressing</a></li>
+<li><a href="/docs/networking/routing/routing-gateways-and-mtu/" class="wikilink">Routing, gateways and MTU</a></li>
+<li><a href="/docs/networking/firewalls/port-forwarding-reverse-proxies-and-tunnels/" class="wikilink">Port forwarding, reverse proxies and tunnels</a></li>
+<li><a href="/docs/networking/threats/network-attacks-and-defenses/" class="wikilink">Network attacks and defenses</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/foundations/ethernet-switching-and-arp/">Ethernet, switching and ARP</a><p>How frames move inside a local network and how ARP maps IP addresses to MAC addresses.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/">Firewalls and stateful filtering</a><p>How stateful firewalls track connections, and what actually decides whether a service is exposed.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/ip-privacy-geolocation-and-ddos/">IP privacy, geolocation and DDoS</a><p>What a public IP address does and does not reveal, and how denial-of-service attacks work.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/routing/nat-pat-and-cgnat/">NAT, PAT and CGNAT</a><p>How address translation lets many devices share one public address, and why it makes peer-to-peer connections hard.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-resolution-caching-and-security/">DNS resolution, caching and security</a><p>How a lookup is resolved step by step, where it is cached, and how DNS is attacked and protected.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/transport/udp/">UDP</a><p>A connectionless transport with no handshake or retransmission, and where that trade-off pays off.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#the-distributed-dns-hierarchy">The Distributed DNS Hierarchy</a></li><li class="l3"><a href="#the-root-zone">The Root Zone (.)</a></li><li class="l3"><a href="#top-level-domain-tld-nameservers">Top-Level Domain (TLD) Nameservers</a></li><li class="l3"><a href="#authoritative-nameservers">Authoritative Nameservers</a></li><li class="l3"><a href="#recursive-resolvers-recursor-cache">Recursive Resolvers (Recursor / Cache)</a></li><li class="l2"><a href="#essential-dns-resource-record-types">Essential DNS Resource Record Types</a></li><li class="l2"><a href="#the-mechanics-of-time-to-live-ttl-and-propagation">The Mechanics of Time-To-Live (TTL) and Propagation</a></li><li class="l3"><a href="#the-48-hour-dns-propagation-myth">The &quot;48-Hour DNS Propagation&quot; Myth</a></li><li class="l2"><a href="#reverse-dns-rdns-and-the-in-addr-arpa-zone">Reverse DNS (rDNS) and the in-addr.arpa Zone</a></li><li class="l3"><a href="#the-reversed-octet-architecture">The Reversed Octet Architecture:</a></li><li class="l2"><a href="#record-behaviors-compared">Record Behaviors compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-cname-flattening-requirement-at-zone-apex">The CNAME Flattening Requirement at Zone Apex</a></li><li class="l3"><a href="#pre-migration-high-ttl-trap">Pre-Migration High TTL Trap</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

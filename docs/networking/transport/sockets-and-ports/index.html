@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sockets and ports · garden</title>
+<meta name="description" content="What a port really is, how the kernel delivers packets to the right process, and why binding to an interface matters.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/transport/sockets-and-ports/">
+<meta property="og:title" content="Sockets and ports">
+<meta property="og:description" content="What a port really is, how the kernel delivers packets to the right process, and why binding to an interface matters.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/transport/sockets-and-ports/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><a href="/docs/networking/transport/">Transport layer and sockets</a><i>/</i><span>Sockets and ports</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>7 min read</span></div><h1>Sockets and ports</h1><p class="lede">What a port really is, how the kernel delivers packets to the right process, and why binding to an interface matters.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/networking/">networking</a><a href="/tags/sockets/">sockets</a><a href="/tags/ports/">ports</a><a href="/tags/bsd-sockets/">bsd-sockets</a><a href="/tags/binding/">binding</a><a href="/tags/loopback/">loopback</a><a href="/tags/wildcard/">wildcard</a><a href="/tags/ephemeral-ports/">ephemeral-ports</a></span></div></header>
+<div class="prose"><p>A network port is not a physical connector or a hole in a firewall; it is a 16-bit integer abstraction maintained by the operating system kernel to route incoming transport layer packets to the correct application process. The relationship between network interfaces, IP addresses, and socket binding states dictates whether an application is isolated to the local computer, shared with the local office LAN, or exposed to the public Internet.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many developers believe that &quot;running a server on port 3000&quot; automatically makes it reachable across the network, or conversely, that <code>0.0.0.0</code> is an actual Internet IP address that routes to their computer.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>Accidental Cloud Exposure via Wildcard Binding</strong>: A developer spins up a local database (PostgreSQL or Redis) using default settings. The software binds to the wildcard address <code>0.0.0.0:6379</code>. The developer assumes the database is only accessible on their laptop. However, when the laptop connects to a public airport Wi-Fi or when a cloud VM boots without firewall rules, anyone on the network can connect directly to the unauthenticated database.</li>
+<li><strong>The &quot;Port 80 is Already Open&quot; Illusion</strong>: An engineer opens port 80 in their router firewall, but external connection attempts fail with <code>Connection refused</code>. The engineer assumes the router is broken. In reality, no web server software was actually running on the target machine; opening a port on a firewall does nothing if there is no socket listening behind it.</li>
+<li><strong>The <code>EADDRINUSE</code> Race Condition</strong>: Restarting a web server immediately after a crash fails with <code>bind: Address already in use</code>. The developer cannot start the daemon even though the old process was killed, because existing client connections are still lingering in the kernel's <code>TIME_WAIT</code> state.</li>
+</ol>
+<h2 id="the-bsd-socket-abstraction-and-the-5-tuple">The BSD Socket Abstraction and the 5-Tuple</h2>
+<p>In modern operating systems, network communication is mediated through the <strong>BSD Socket API</strong>. A socket is represented in Linux userspace as a standard file descriptor.</p>
+<pre class="code"><code>Incoming Packet at Network Interface
+┌────────────────────────────────────────────────────────────────────────┐
+│ IP Header: Src=198.51.100.22, Dst=203.0.113.5                          │
+│ TCP Header: SrcPort=51204, DstPort=443, Flags=[SYN]                    │
+└───────────────────────────────────┬────────────────────────────────────┘
+                                    │
+                                    v
+Kernel Transport Demultiplexing Table (Matches Socket 5-Tuple):
+  1. Protocol             : TCP (6)
+  2. Source IP            : 198.51.100.22
+  3. Source Port          : 51204
+  4. Destination IP       : 203.0.113.5
+  5. Destination Port     : 443
+                                    │
+                                    v
+Delivers Payload to Target Socket File Descriptor (PID 1420 - NGINX)
+</code></pre>
+<h3 id="listening-sockets-vs-connected-sockets">Listening Sockets vs. Connected Sockets</h3>
+<p>How can a single web server on port 443 handle 50,000 concurrent client connections simultaneously without port conflicts?</p>
+<ol>
+<li><strong>The Listening Socket</strong>: An application calls <code>socket()</code>, <code>bind(..., port=443)</code>, and <code>listen()</code>. The listening socket stays in the <code>LISTEN</code> state, awaiting incoming TCP handshakes.</li>
+<li><strong>The Connected Socket</strong>: When a client completes the 3-way handshake, the kernel executes <code>accept()</code>. It creates a <strong>brand-new, independent socket file descriptor</strong> for that specific client connection.
+<ul>
+<li>The new socket shares the identical local port (<code>443</code>).</li>
+<li>However, its <strong>5-tuple is globally unique</strong> because the client's source IP and ephemeral source port differ from all other connections.</li>
+</ul>
+</li>
+</ol>
+<h2 id="interface-binding-semantics-127-0-0-1-vs-0-0-0-0">Interface Binding Semantics: <code>127.0.0.1</code> vs. <code>0.0.0.0</code></h2>
+<p>When an application initializes a server socket, it must pass a local IP address and port to the <code>bind()</code> system call. The chosen IP address strictly dictates which physical and virtual network interfaces can deliver packets to the socket.</p>
+<pre class="code"><code>Network Sockets on a Multi-Homed Workstation
+┌────────────────────────────────────────────────────────────────────────┐
+│ Linux Kernel Network Stack                                             │
+│                                                                        │
+│ Interface: lo           Interface: eth0           Interface: wg0       │
+│ IP: 127.0.0.1           IP: 192.168.1.50          IP: 10.100.0.5       │
+│                                                                        │
+│   Socket A                  Socket B                  Socket C         │
+│   Bound to:                 Bound to:                 Bound to:        │
+│   127.0.0.1:3000            192.168.1.50:8080         0.0.0.0:22       │
+│   (Loopback Only)           (LAN Interface Only)      (All Interfaces) │
+└───────▲─────────────────────────▲─────────────────────────▲────────────┘
+        │                         │                         │
+[Local Host Only]        [Devices on LAN]         [Local, LAN, &amp; VPN]
+</code></pre>
+<h3 id="loopback-binding-127-0-0-1-in-ipv4-1-in-ipv6">Loopback Binding (<code>127.0.0.1</code> in IPv4, <code>::1</code> in IPv6)</h3>
+<ul>
+<li><strong>Scope</strong>: Internal inter-process communication on the local machine only.</li>
+<li><strong>Security Posture</strong>: Packets are routed strictly through the virtual <code>lo</code> interface in kernel memory. Packets <strong>never hit a physical network wire or Wi-Fi radio</strong>. Devices on your home LAN or the Internet cannot reach this socket under any circumstances.</li>
+<li><strong>Best Practice</strong>: All development servers, databases, and internal microservices must bind to <code>127.0.0.1</code>.</li>
+</ul>
+<h3 id="specific-interface-binding-e-g-192-168-1-50">Specific Interface Binding (e.g. <code>192.168.1.50</code>)</h3>
+<ul>
+<li><strong>Scope</strong>: Receptive only to packets that arrive on that specific physical network adapter.</li>
+<li><strong>Security Posture</strong>: Devices on your local Wi-Fi/Ethernet subnet can connect. Devices on other interfaces (e.g. a secondary cellular interface or VPN tunnel) are ignored.</li>
+</ul>
+<h3 id="wildcard-binding-0-0-0-0-in-ipv4-in-ipv6-inaddr-any">Wildcard Binding (<code>0.0.0.0</code> in IPv4, <code>::</code> in IPv6 / <code>INADDR_ANY</code>)</h3>
+<ul>
+<li><strong>Scope</strong>: Binds to <strong>every active and future network interface</strong> on the system simultaneously.</li>
+<li><strong>Security Posture</strong>: Receptive to packets arriving over loopback, local Ethernet, Wi-Fi, and any active VPN tunnels. If your computer has a public IP or port forwarding enabled, this socket is exposed directly to the public Internet.</li>
+<li><strong>Best Practice</strong>: Reserved strictly for public edge servers (e.g. NGINX, OpenSSH, WireGuard) that explicitly intend to accept global external connections.</li>
+</ul>
+<h2 id="port-number-classification-and-privileges">Port Number Classification and Privileges</h2>
+<p>The 16-bit port number space (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn></mrow><annotation encoding="application/x-tex">0</annotation></semantics></math></span> to <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>65535</mn></mrow><annotation encoding="application/x-tex">65535</annotation></semantics></math></span>) is partitioned into three standardized categories (RFC 6335):</p>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| Port Range Classification                                               |
+|                                                                         |
+| 0 to 1023     : Well-Known / System Ports (Privileged; Root required)   |
+| 1024 to 49151 : Registered / User Ports (Standard server daemons)       |
+| 49152 to 65535: Dynamic / Private / Ephemeral Ports (Outbound clients)  |
++-------------------------------------------------------------------------+
+</code></pre>
+<h3 id="the-privileged-port-security-invariant">The Privileged Port Security Invariant:</h3>
+<p>On Unix-like operating systems, binding to ports below <code>1024</code> historically required <code>root</code> privileges (or the Linux capability <code>CAP_NET_BIND_SERVICE</code>). This prevented unprivileged local users from spinning up fake services on well-known ports (e.g. running a malicious SSH daemon on port 22 or a rogue DNS resolver on port 53).</p>
+<h3 id="ephemeral-port-allocation">Ephemeral Port Allocation:</h3>
+<p>When a client application (e.g. <code>curl</code> or a web browser) initiates an outbound TCP connection, it does not specify a source port. The OS kernel automatically assigns an unused port from its <strong>ephemeral port range</strong>:</p>
+<ul>
+<li>IANA Standard: <code>49152</code> to <code>65535</code>.</li>
+<li>Linux Kernel Default (<code>/proc/sys/net/ipv4/ip_local_port_range</code>): <code>32768</code> to <code>60999</code> (yielding 28,232 concurrent ephemeral ports).</li>
+</ul>
+<h2 id="port-states-and-the-open-port-fallacy">Port States and the &quot;Open Port&quot; Fallacy</h2>
+<p>When a port scanner (e.g. <code>nmap</code>) probes a target host, the target port evaluates to one of three primary states:</p>
+<pre class="code"><code>Port State Responses:
+
+1. OPEN (Listening Socket Active)
+   Scanner ───[ SYN ]───&gt; Host ───[ SYN-ACK ]───&gt; Scanner (Handshake succeeds!)
+
+2. CLOSED (No Application Listening)
+   Scanner ───[ SYN ]───&gt; Host ───[ RST / ACK ]──&gt; Scanner (Kernel actively rejects!)
+
+3. FILTERED (Firewall Packet Drop)
+   Scanner ───[ SYN ]───&gt; [ Firewall ] (Packet dropped silently or ICMP Prohibited)
+                                │
+                          (No Response) ──&gt; Scanner Times Out!
+</code></pre>
+<h3 id="the-open-port-fallacy">The &quot;Open Port&quot; Fallacy:</h3>
+<p><strong>An open port is not an automatic vulnerability.</strong>
+An open port simply indicates that a process invoked <code>listen()</code> and the kernel accepted a TCP handshake. For an attacker to exploit an open port, the application listening behind that port must suffer from:</p>
+<ol>
+<li>An unpatched software vulnerability (e.g. buffer overflow, remote code execution).</li>
+<li>Weak, default, or leaked authentication credentials.</li>
+<li>Dangerous exposed functionality (e.g. an unauthenticated Redis console or debug interface).</li>
+</ol>
+<p>If an OpenSSH daemon on port 22 is properly hardened with Ed25519 public-key authentication and password authentication disabled, the port is open, but practically impenetrable.</p>
+<h2 id="socket-binding-addresses-compared">Socket Binding Addresses compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Binding Address</th>
+<th style="text-align:center">Reachable from <code>localhost</code>?</th>
+<th style="text-align:center">Reachable from LAN?</th>
+<th style="text-align:center">Reachable from Internet?</th>
+<th style="text-align:left">Recommended Usage</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong><code>127.0.0.1</code></strong></td>
+<td style="text-align:center"><strong>Yes</strong></td>
+<td style="text-align:center">No</td>
+<td style="text-align:center">No</td>
+<td style="text-align:left">Local development, databases, backend microservices</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>192.168.1.50</code></strong></td>
+<td style="text-align:center"><strong>Yes</strong></td>
+<td style="text-align:center"><strong>Yes</strong></td>
+<td style="text-align:center">No (Unless port forwarded)</td>
+<td style="text-align:left">LAN file shares, printer daemons, local testing</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>0.0.0.0</code></strong></td>
+<td style="text-align:center"><strong>Yes</strong></td>
+<td style="text-align:center"><strong>Yes</strong></td>
+<td style="text-align:center"><strong>Yes (If WAN exposed)</strong></td>
+<td style="text-align:left">Public reverse proxies, hardened SSH, VPN daemons</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>::1</code></strong></td>
+<td style="text-align:center"><strong>Yes (IPv6)</strong></td>
+<td style="text-align:center">No</td>
+<td style="text-align:center">No</td>
+<td style="text-align:left">IPv6 local development and proxy loopbacks</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>::</code></strong></td>
+<td style="text-align:center"><strong>Yes (IPv6/v4)</strong></td>
+<td style="text-align:center"><strong>Yes</strong></td>
+<td style="text-align:center"><strong>Yes</strong></td>
+<td style="text-align:left">Modern dual-stack public edge services</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-ipv6-dual-stack-ipv6-v6only-trap">The IPv6 Dual-Stack <code>IPV6_V6ONLY</code> Trap</h3>
+<ul>
+<li><strong>Symptom</strong>: An application binds to the IPv6 wildcard <code>::</code> on port 8080, but IPv4 clients on the LAN fail to connect.</li>
+<li><strong>Cause</strong>: The socket option <code>IPV6_V6ONLY</code> controls whether an IPv6 socket also accepts IPv4 connections via IPv4-mapped IPv6 addresses (<code>::ffff:192.168.1.x</code>). On some distributions or languages (e.g. Java or Go), <code>IPV6_V6ONLY</code> defaults to <code>1</code> (IPv6-only).</li>
+<li><strong>Fix</strong>: In your server socket setup, explicitly configure the dual-stack socket option:<pre data-lang="c" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">int</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> no </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 0</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">setsockopt</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(sockfd, IPPROTO_IPV6, IPV6_V6ONLY, (</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">void</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> *</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x26;</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">no</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">sizeof</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(no));</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h3 id="fast-restarts-blocked-by-time-wait-so-reuseaddr">Fast Restarts Blocked by <code>TIME_WAIT</code> (<code>SO_REUSEADDR</code>)</h3>
+<ul>
+<li><strong>Symptom</strong>: Restarting a web server after a crash exits immediately with: <code>Error: listen EADDRINUSE: address already in use :::8080</code>.</li>
+<li><strong>Cause</strong>: Existing client connections that were active when the server died entered the <code>TIME_WAIT</code> state. The kernel prevents new sockets from binding to the same port until the 60-second linger timer expires.</li>
+<li><strong>Fix</strong>: Always configure the <code>SO_REUSEADDR</code> socket flag on listening sockets, allowing instant rebinding while preserving active connections:<pre data-lang="c" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">int</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> opt </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">setsockopt</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(server_fd, SOL_SOCKET, SO_REUSEADDR, </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x26;</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">opt</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">sizeof</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(opt));</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><a href="/docs/networking/foundations/protocol-stacks-and-the-osi-model/" class="wikilink">Protocol stacks and the OSI model</a></li>
+<li><a href="/docs/networking/transport/tcp/" class="wikilink">TCP</a></li>
+<li><a href="/docs/networking/transport/udp/" class="wikilink">UDP</a></li>
+<li><a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/" class="wikilink">Firewalls and stateful filtering</a></li>
+<li><a href="/docs/networking/administration/linux-networking-with-iproute2-ss-and-nftables/" class="wikilink">Linux networking with iproute2, ss and nftables</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/addressing/ipv4-and-ipv6-addressing/">IPv4 and IPv6 addressing</a><p>How IPv4 and IPv6 addresses are structured, assigned and shared, and why IPv4 ran out.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/networking-glossary-and-reference/">Networking glossary and reference</a><p>Terms, standard ports, reserved address ranges, command cheat sheets and troubleshooting trees in one place.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-hierarchy-and-records/">DNS hierarchy and records</a><p>How the global DNS database is organised into zones, which servers answer for them and what each record type does.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-resolution-caching-and-security/">DNS resolution, caching and security</a><p>How a lookup is resolved step by step, where it is cached, and how DNS is attacked and protected.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/">Firewalls and stateful filtering</a><p>How stateful firewalls track connections, and what actually decides whether a service is exposed.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/addressing/ipv4-and-ipv6-addressing/">IPv4 and IPv6 addressing</a><p>How IPv4 and IPv6 addresses are structured, assigned and shared, and why IPv4 ran out.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/administration/linux-networking-with-iproute2-ss-and-nftables/">Linux networking with iproute2, ss and nftables</a><p>The modern netlink tools that replace ifconfig and netstat, and how to use them to inspect and change network state.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/networking-glossary-and-reference/">Networking glossary and reference</a><p>Terms, standard ports, reserved address ranges, command cheat sheets and troubleshooting trees in one place.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/firewalls/port-forwarding-reverse-proxies-and-tunnels/">Port forwarding, reverse proxies and tunnels</a><p>Three ways to expose a service beyond your LAN, and the risks and failure modes of each.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/foundations/protocol-stacks-and-the-osi-model/">Protocol stacks and the OSI model</a><p>How layered protocols wrap data as it moves down and up the stack.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/transport/tcp/">TCP</a><p>The handshake, sequence numbers, flow control and congestion control that make TCP a reliable byte stream.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/threat-modeling-and-reconnaissance/">Threat modeling and reconnaissance</a><p>How to map an attack surface and think about threats the way an attacker would.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/transport/udp/">UDP</a><p>A connectionless transport with no handshake or retransmission, and where that trade-off pays off.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/administration/web-servers-and-container-networking/">Web servers and container networking</a><p>Putting a reverse proxy and TLS in front of applications, and how containers fit into host networking.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#the-bsd-socket-abstraction-and-the-5-tuple">The BSD Socket Abstraction and the 5-Tuple</a></li><li class="l3"><a href="#listening-sockets-vs-connected-sockets">Listening Sockets vs. Connected Sockets</a></li><li class="l2"><a href="#interface-binding-semantics-127-0-0-1-vs-0-0-0-0">Interface Binding Semantics: 127.0.0.1 vs. 0.0.0.0</a></li><li class="l3"><a href="#loopback-binding-127-0-0-1-in-ipv4-1-in-ipv6">Loopback Binding (127.0.0.1 in IPv4, ::1 in IPv6)</a></li><li class="l3"><a href="#specific-interface-binding-e-g-192-168-1-50">Specific Interface Binding (e.g. 192.168.1.50)</a></li><li class="l3"><a href="#wildcard-binding-0-0-0-0-in-ipv4-in-ipv6-inaddr-any">Wildcard Binding (0.0.0.0 in IPv4, :: in IPv6 / INADDR_ANY)</a></li><li class="l2"><a href="#port-number-classification-and-privileges">Port Number Classification and Privileges</a></li><li class="l3"><a href="#the-privileged-port-security-invariant">The Privileged Port Security Invariant:</a></li><li class="l3"><a href="#ephemeral-port-allocation">Ephemeral Port Allocation:</a></li><li class="l2"><a href="#port-states-and-the-open-port-fallacy">Port States and the &quot;Open Port&quot; Fallacy</a></li><li class="l3"><a href="#the-open-port-fallacy">The &quot;Open Port&quot; Fallacy:</a></li><li class="l2"><a href="#socket-binding-addresses-compared">Socket Binding Addresses compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-ipv6-dual-stack-ipv6-v6only-trap">The IPv6 Dual-Stack IPV6_V6ONLY Trap</a></li><li class="l3"><a href="#fast-restarts-blocked-by-time-wait-so-reuseaddr">Fast Restarts Blocked by TIME_WAIT (SO_REUSEADDR)</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

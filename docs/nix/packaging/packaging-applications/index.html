@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Packaging applications · garden</title>
+<meta name="description" content="Ways to get a prebuilt Linux application running on NixOS: derivations, FHS environments, AppImages and wrappers.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/packaging/packaging-applications/">
+<meta property="og:title" content="Packaging applications">
+<meta property="og:description" content="Ways to get a prebuilt Linux application running on NixOS: derivations, FHS environments, AppImages and wrappers.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/packaging/packaging-applications/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/packaging/">Packaging and dev shells</a><i>/</i><span>Packaging applications</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>4 min read</span></div><h1>Packaging applications</h1><p class="lede">Ways to get a prebuilt Linux application running on NixOS: derivations, FHS environments, AppImages and wrappers.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/nix/">nix</a><a href="/tags/packaging/">packaging</a><a href="/tags/derivations/">derivations</a><a href="/tags/fhs/">fhs</a><a href="/tags/appimage/">appimage</a><a href="/tags/electron/">electron</a><a href="/tags/wrappers/">wrappers</a></span></div></header>
+<div class="prose"><p>The most common question developers ask when encountering NixOS is:</p>
+<blockquote>
+<p><em>&quot;How do I run an arbitrary piece of software if there is no <code>/usr/bin</code>, no <code>/lib64</code>, and running <code>./my-binary</code> crashes with <code>No such file or directory</code>?&quot;</em></p>
+</blockquote>
+<p>In traditional Linux, dynamic binaries expect the dynamic linker at <code>/lib64/ld-linux-x86-64.so.2</code> and search standard FHS paths (<code>/usr/lib</code>, <code>/lib</code>). In NixOS, the standard FHS directory structure does not exist. Every dynamic library lives under an isolated hash path in <code>/nix/store/</code>.</p>
+<p>This document details the <strong>four distinct architectural mechanisms</strong> used in this system to run, package, and adapt software, along with concrete cases, observations, and engineering trade-offs.</p>
+<h2 id="mechanism-1-native-package-derivations-and-autopatchelfhook">Mechanism 1: Native Package Derivations and <code>autoPatchelfHook</code></h2>
+<h3 id="how-it-works">How It Works</h3>
+<p>When software is packaged natively (or when packaging proprietary binaries like Slack, Discord, or Obsidian):</p>
+<ol>
+<li>Nix builds a derivation (<code>stdenv.mkDerivation</code>).</li>
+<li><code>autoPatchelfHook</code> inspects the ELF header of the pre-compiled binary.</li>
+<li>It rewrites the binary's <code>PT_INTERP</code> (the dynamic loader path) from <code>/lib64/ld-linux-x86-64.so.2</code> to the exact glibc loader inside the Nix store (<code>/nix/store/&lt;hash&gt;-glibc/lib/ld-linux-x86-64.so.2</code>).</li>
+<li>It inspects all <code>DT_NEEDED</code> dynamic library dependencies (e.g. <code>libX11.so</code>, <code>libGL.so</code>) and injects their exact Nix store paths into the binary's <code>DT_RUNPATH</code>.</li>
+</ol>
+<h3 id="applied-case-in-our-system-obsidian">Applied Case in Our System: <code>obsidian</code></h3>
+<p>Inspecting Nixpkgs' derivation for Obsidian (<code>package.nix</code>):</p>
+<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">nativeBuildInputs</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">autoPatchelfHook</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70"> makeWrapper</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70"> asar</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ]</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic">;</span></span>
+<span class="line"></span></code></pre><p>Nix unpacks upstream's <code>.tar.gz</code>, patches the embedded binaries, wraps Electron with Wayland flags, and outputs a self-contained closure.</p>
+<h3 id="trade-offs">Trade-offs</h3>
+<ul>
+<li><strong>Advantages</strong>: Purest Nix architecture; zero runtime container overhead; exact dependency tracking; seamless integration with system themes.</li>
+<li><strong>Downsides</strong>: Packaging complex software with hidden shared library calls requires tedious tracking of <code>buildInputs</code>. If an upstream binary attempts <code>dlopen()</code> on an unpatched <code>.so</code> at runtime, it crashes.</li>
+</ul>
+<h2 id="mechanism-2-fhs-user-environments-buildfhsenv">Mechanism 2: FHS User Environments (<code>buildFHSEnv</code>)</h2>
+<h3 id="how-it-works-2">How It Works</h3>
+<p>For proprietary, highly dynamic software that downloads unpatched binaries at runtime (e.g. Steam, IntelliJ language plugins):</p>
+<ul>
+<li>Nix uses Linux kernel namespaces (<code>user_namespaces</code>, <code>mount_namespaces</code>) to construct a transient, chrooted FHS directory tree in memory.</li>
+<li>Inside the environment, <code>/lib64</code>, <code>/usr/lib</code>, and <code>/usr/bin</code> exist and point to Nix store libraries.</li>
+<li>The binary executes inside this sandbox, believing it is running on a standard Ubuntu or Arch system.</li>
+</ul>
+<h3 id="trade-offs-2">Trade-offs</h3>
+<ul>
+<li><strong>Advantages</strong>: Runs proprietary, closed-source binaries that cannot be easily patchelfed; isolates foreign filesystem expectations.</li>
+<li><strong>Downsides</strong>: Increases disk usage (pulls full FHS glibc closures); introduces subtle inter-process communication hurdles when interfacing with host Wayland sockets or input methods.</li>
+</ul>
+<h2 id="mechanism-3-kernel-level-appimage-execution-binfmt-misc-appimage-run">Mechanism 3: Kernel-Level AppImage Execution (<code>binfmt_misc</code> + <code>appimage-run</code>)</h2>
+<h3 id="how-it-works-3">How It Works</h3>
+<p>AppImages bundle an application and its core dependencies into a self-mounting squashfs image. In traditional NixOS, double-clicking an AppImage fails because its internal runtime launcher expects <code>/lib64/ld-linux-x86-64.so.2</code>.</p>
+<p>We solve this declaratively at the kernel level in <code>modules/system/packages.nix</code>:</p>
+<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">programs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">appimage</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  enable</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  binfmt</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic">;</span></span>
+<span class="line"></span></code></pre><ol>
+<li>NixOS registers the AppImage ELF binary header signature with the Linux kernel's <code>binfmt_misc</code> subsystem.</li>
+<li>Whenever the kernel encounters an executable matching the AppImage magic byte signature, it intercepts the <code>execve</code> syscall and routes execution through <code>appimage-run</code>.</li>
+<li><code>appimage-run</code> extracts the squashfs payload into a temporary FHS user namespace and executes it.</li>
+</ol>
+<h3 id="applied-case-ad-hoc-creative-tools-and-cad">Applied Case: Ad-Hoc Creative Tools and CAD</h3>
+<p>When running experimental tools or portable utilities (e.g., custom slicing engines or standalone emulators) that are not packaged in Nixpkgs:</p>
+<ul>
+<li>We can download an <code>.AppImage</code> directly and execute it via <code>chmod +x tool.AppImage &amp;&amp; ./tool.AppImage</code>.</li>
+<li>No Nix code, derivation writing, or rebuild required.</li>
+</ul>
+<h3 id="trade-offs-3">Trade-offs</h3>
+<ul>
+<li><strong>Advantages</strong>: Instant execution of portable Linux binaries without maintaining derivations.</li>
+<li><strong>Downsides</strong>: Imperative and unmanaged; does not benefit from Nix garbage collection or declarative locking.</li>
+</ul>
+<h2 id="mechanism-4-program-wrappers-makewrapper-symlinkjoin">Mechanism 4: Program Wrappers (<code>makeWrapper</code> / <code>symlinkJoin</code>)</h2>
+<h3 id="how-it-works-4">How It Works</h3>
+<p>Often a package is already compiled and available in Nixpkgs, but requires specific environment variables, plugin paths, or CLI flags to function correctly in our Wayland desktop.</p>
+<p>Instead of recompiling the package from source (which would require hours of compilation), we use <code>symlinkJoin</code> and <code>makeWrapper</code> to generate a lightweight shell wrapper around the binary.</p>
+<h3 id="applied-case-1-quickshellwrapped-modules-system-packages-nix">Applied Case 1: <code>quickshellWrapped</code> (<code>modules/system/packages.nix</code>)</h3>
+<p>QuickShell's stock upstream package only links against standard Qt modules (<code>qtbase</code>, <code>qtdeclarative</code>, <code>qtwayland</code>). Our lockscreen (<code>Lock.qml</code>) requires <code>QtMultimedia</code> to render hardware-accelerated video wallpapers.</p>
+<p>Rather than rebuilding QuickShell from C++ source, we wrap it:</p>
+<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">let</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  qtmultimedia</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70"> pkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">qt6Packages</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">qtmultimedia</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  quickshellWrapped</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70"> pkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">symlinkJoin</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    name</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "quickshell-wrapped"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    paths</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">pkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">quickshell</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ];</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    nativeBuildInputs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">pkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">makeWrapper</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ];</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    postBuild</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ''</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">      wrapProgram $out/bin/quickshell \</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">        --prefix NIXPKGS_QT6_QML_IMPORT_PATH ':' "</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">${</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">qtmultimedia</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">}</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">/lib/qt-6/qml" \</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">        --prefix QT_PLUGIN_PATH ':' "</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">${</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">qtmultimedia</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">}</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">/lib/qt-6/plugins"</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">    ''</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  };</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">in</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic"> ...</span></span>
+<span class="line"></span></code></pre><ul>
+<li>Compilation time: <strong>0 seconds</strong> (instant symlink join).</li>
+<li>Result: QuickShell launches with <code>QtMultimedia</code> plugins available in its search path.</li>
+</ul>
+<h3 id="applied-case-2-upstream-obsidian-wayland-wrapper">Applied Case 2: Upstream <code>obsidian</code> Wayland Wrapper</h3>
+<p>In Nixpkgs' official <code>obsidian</code> package:</p>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">makeWrapper</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ${electron}</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">/bin/electron</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> $out</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">/bin/obsidian</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> \</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">  --add-flags</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">\$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">{NIXOS_OZONE_WL:+</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">\$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">{WAYLAND_DISPLAY:+--ozone-platform=wayland --enable-wayland-ime=true --wayland-text-input-version=3}}"</span></span>
+<span class="line"></span></code></pre><p>By setting <code>NIXOS_OZONE_WL = &quot;1&quot;</code> in <code>hosts/nixos/system.nix</code>, the wrapper detects the variable and injects native Wayland flags at startup.</p>
+<h2 id="architectural-decision-matrix">Architectural Decision Matrix</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Mechanism</th>
+<th style="text-align:left">When to Use</th>
+<th style="text-align:left">Performance Cost</th>
+<th style="text-align:left">Maintenance Effort</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Native Derivation + <code>autoPatchelfHook</code></strong></td>
+<td style="text-align:left">Standard software packaged in Nixpkgs or stable open/closed source binaries</td>
+<td style="text-align:left">Zero overhead</td>
+<td style="text-align:left">Medium (defining buildInputs)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>buildFHSEnv</code></strong></td>
+<td style="text-align:left">Complex software downloading foreign binaries (Steam)</td>
+<td style="text-align:left">Low (namespace mount)</td>
+<td style="text-align:left">Low once defined</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>programs.appimage</code> (<code>binfmt_misc</code>)</strong></td>
+<td style="text-align:left">Quick one-off execution of standalone portable tools</td>
+<td style="text-align:left">Low (squashfs mount)</td>
+<td style="text-align:left">Zero (system feature flag)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>makeWrapper</code> / <code>symlinkJoin</code></strong></td>
+<td style="text-align:left">Injecting runtime env vars, search paths, or flags into existing packages</td>
+<td style="text-align:left">Zero (shell wrapper)</td>
+<td style="text-align:left">Very Low (minutes to write)</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="related">Related</h2>
+<ul>
+<li>Host Configuration Anatomy</li>
+<li>Flake Self-Hosting Architecture</li>
+<li>MPV MPRIS Pipeline</li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/packaging/packages-and-dev-environments/">Packages and dev environments</a><p>How stdenv builds a package through phases in a sandbox, and how dev shells reuse the same definition.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/nix-build-graph-caches-and-trust/">Nix Build Graph, Caches, and Trust</a><p>How derivations, NAR hashes and signed binary caches fit together, and what you are trusting when you add a cache.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/nix-mental-model/">Nix Mental Model</a><p>Nix treats a system as the output of a pure function, so builds are repeatable and old versions stay available.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/build-dynamism-ifd-and-incremental-compilation/">Build Dynamism, IFD, and Incremental Compilation</a><p>Nix plans the whole build before running it, which allows parallelism but rules out file-level incremental builds. Import from derivation and dynamic derivations work around that.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-seedling" title="Seedling"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M12 15c0-2-1.5-4-5-4 0 2.5 1.5 4 5 4z"/></svg></span><div><a href="/projects/nixos-desktop/gaming-and-spotify-startup-stalls/">Gaming and Spotify Startup Stalls</a><p>Why Spotify and Wine games took 20 to 70 seconds to start, and the five causes behind it.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/blog/packaging-apps-that-nobody-packaged-for-nixos/">Packaging apps that nobody packaged for NixOS</a><p>How I wrote flakes for Codex, Zen Browser and BudsLink, and how I set up game launchers on the same system.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/desktop/x11-wayland-and-hidpi-scaling/">X11, Wayland and HiDPI scaling</a><p>Why X11 looks blurry on a high-resolution laptop screen, how XWayland makes it worse, and how to run Chromium and Electron apps natively on Wayland.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#mechanism-1-native-package-derivations-and-autopatchelfhook">Mechanism 1: Native Package Derivations and autoPatchelfHook</a></li><li class="l3"><a href="#how-it-works">How It Works</a></li><li class="l3"><a href="#applied-case-in-our-system-obsidian">Applied Case in Our System: obsidian</a></li><li class="l3"><a href="#trade-offs">Trade-offs</a></li><li class="l2"><a href="#mechanism-2-fhs-user-environments-buildfhsenv">Mechanism 2: FHS User Environments (buildFHSEnv)</a></li><li class="l3"><a href="#how-it-works-2">How It Works</a></li><li class="l3"><a href="#trade-offs-2">Trade-offs</a></li><li class="l2"><a href="#mechanism-3-kernel-level-appimage-execution-binfmt-misc-appimage-run">Mechanism 3: Kernel-Level AppImage Execution (binfmt_misc + appimage-run)</a></li><li class="l3"><a href="#how-it-works-3">How It Works</a></li><li class="l3"><a href="#applied-case-ad-hoc-creative-tools-and-cad">Applied Case: Ad-Hoc Creative Tools and CAD</a></li><li class="l3"><a href="#trade-offs-3">Trade-offs</a></li><li class="l2"><a href="#mechanism-4-program-wrappers-makewrapper-symlinkjoin">Mechanism 4: Program Wrappers (makeWrapper / symlinkJoin)</a></li><li class="l3"><a href="#how-it-works-4">How It Works</a></li><li class="l3"><a href="#applied-case-1-quickshellwrapped-modules-system-packages-nix">Applied Case 1: quickshellWrapped (modules/system/packages.nix)</a></li><li class="l3"><a href="#applied-case-2-upstream-obsidian-wayland-wrapper">Applied Case 2: Upstream obsidian Wayland Wrapper</a></li><li class="l2"><a href="#architectural-decision-matrix">Architectural Decision Matrix</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 114 63 100 60 74"/><g class="leaves"><ellipse cx="49.8" cy="123.8" rx="12" ry="5.0" transform="rotate(28 49.8 123.8)"/><ellipse cx="71.9" cy="107.1" rx="14" ry="5.9" transform="rotate(-28 71.9 107.1)"/><ellipse cx="46.4" cy="90.4" rx="16" ry="6.7" transform="rotate(28 46.4 90.4)"/><ellipse cx="70.2" cy="77.8" rx="12" ry="5.0" transform="rotate(-28 70.2 77.8)"/></g><ellipse class="bud" cx="60" cy="66" rx="6" ry="10"/></g></svg><p><b>Budding</b>Taking shape.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IPv4 and IPv6 addressing · garden</title>
+<meta name="description" content="How IPv4 and IPv6 addresses are structured, assigned and shared, and why IPv4 ran out.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/addressing/ipv4-and-ipv6-addressing/">
+<meta property="og:title" content="IPv4 and IPv6 addressing">
+<meta property="og:description" content="How IPv4 and IPv6 addresses are structured, assigned and shared, and why IPv4 ran out.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/addressing/ipv4-and-ipv6-addressing/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><a href="/docs/networking/addressing/">IP addressing and subnetting</a><i>/</i><span>IPv4 and IPv6 addressing</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>6 min read</span></div><h1>IPv4 and IPv6 addressing</h1><p class="lede">How IPv4 and IPv6 addresses are structured, assigned and shared, and why IPv4 ran out.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/networking/">networking</a><a href="/tags/ip-address/">ip-address</a><a href="/tags/ipv4/">ipv4</a><a href="/tags/ipv6/">ipv6</a><a href="/tags/rfc1918/">rfc1918</a><a href="/tags/slaac/">slaac</a><a href="/tags/link-local/">link-local</a><a href="/tags/loopback/">loopback</a></span></div></header>
+<div class="prose"><p>The Internet Protocol (IP) operates at Layer 3 to provide logical, hierarchical addressing across interconnected networks. While IPv4 uses a 32-bit address space that has reached global exhaustion, IPv6 provides an expansive 128-bit architecture with built-in autoconfiguration and mandatory multicast capabilities.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Beginners often view an IP address as a unique global telephone number stamped permanently on a computer, expecting any computer with an IP address to be reachable from anywhere on Earth.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>The RFC 1918 Route Leak Trap</strong>: An administrator assigns private IP <code>192.168.1.100</code> to a public DNS <code>A</code> record for <code>api.company.com</code>. External users attempting to access the API resolve the IP, but their packets either fail to route or connect to an unrelated device on the user's <em>own</em> local Wi-Fi router.</li>
+<li><strong>Missing IPv6 Link-Local Zone Indices</strong>: Attempting to SSH or ping a link-local IPv6 address via <code>ping fe80::1</code> results in <code>connect: Invalid argument</code>. Because link-local addresses are valid on every physical interface simultaneously, the kernel cannot know which physical port to send packets out of unless qualified with a zone index (<code>fe80::1%eth0</code>).</li>
+<li><strong>The Static IPv6 Privacy Extension Hazard</strong>: An administrator configures firewall allowlists for a server's IPv6 address, but the server enables IPv6 Privacy Extensions (RFC 4941). Every 24 hours, the server generates a new temporary randomized IPv6 address for outbound connections, breaking firewall state tables and session persistence.</li>
+</ol>
+<h2 id="ipv4-addressing-architecture">IPv4 Addressing Architecture</h2>
+<p>An IPv4 address consists of <strong>32 binary bits</strong>, divided into four 8-bit octets separated by dots (dotted-decimal notation):</p>
+<div class="math"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Binary: </mtext><munder><munder><mn>11000000</mn><mo stretchy="true">⏟</mo></munder><mn>192</mn></munder><mo>⋅</mo><munder><munder><mn>10101000</mn><mo stretchy="true">⏟</mo></munder><mn>168</mn></munder><mo>⋅</mo><munder><munder><mn>00000001</mn><mo stretchy="true">⏟</mo></munder><mn>1</mn></munder><mo>⋅</mo><munder><munder><mn>00001010</mn><mo stretchy="true">⏟</mo></munder><mn>10</mn></munder><mtext>  </mtext><mo>⟹</mo><mtext>  </mtext><mn mathvariant="bold">192.168.1.10</mn></mrow><annotation encoding="application/x-tex">\text{Binary: } \underbrace{11000000}_{192} \cdot \underbrace{10101000}_{168} \cdot \underbrace{00000001}_{1} \cdot \underbrace{00001010}_{10} \implies \mathbf{192.168.1.10}</annotation></semantics></math></span></div>
+<p>Total Theoretical IPv4 Address Space: <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>32</mn></msup><mo>=</mo><mrow><mn mathvariant="bold">4</mn><mo separator="true">,</mo><mn mathvariant="bold">294</mn><mo separator="true">,</mo><mn mathvariant="bold">967</mn><mo separator="true">,</mo><mn mathvariant="bold">296</mn></mrow></mrow><annotation encoding="application/x-tex">2^{32} = \mathbf{4,294,967,296}</annotation></semantics></math></span> addresses.</p>
+<pre class="code"><code>IPv4 Address Structure
+┌─────────────────────────────────┬─────────────────────────────────┐
+│     Network Prefix (Net ID)     │       Host Identifier (Host ID) │
+│       Determined by Netmask     │      Identifies device on subnet│
+└─────────────────────────────────┴─────────────────────────────────┘
+</code></pre>
+<h3 id="the-abandonment-of-classful-addressing">The Abandonment of Classful Addressing</h3>
+<p>Historically (RFC 791), IPv4 was partitioned into rigid classes:</p>
+<ul>
+<li><strong>Class A</strong>: High bit <code>0</code> (<code>1.0.0.0</code> - <code>126.0.0.0</code>, netmask <code>/8</code>, 16.7M hosts each).</li>
+<li><strong>Class B</strong>: High bits <code>10</code> (<code>128.0.0.0</code> - <code>191.255.0.0</code>, netmask <code>/16</code>, 65,534 hosts each).</li>
+<li><strong>Class C</strong>: High bits <code>110</code> (<code>192.0.0.0</code> - <code>223.255.255.0</code>, netmask <code>/24</code>, 254 hosts each).</li>
+<li><strong>Class D</strong>: High bits <code>1110</code> (<code>224.0.0.0/4</code>, Multicast).</li>
+<li><strong>Class E</strong>: High bits <code>1111</code> (<code>240.0.0.0/4</code>, Experimental/Reserved).</li>
+</ul>
+<p><strong>Failure Mode</strong>: Classful allocation caused massive address waste (an organization needing 300 hosts was forced to allocate a Class B block of 65,534 addresses). In 1993, Classful addressing was officially abolished in favor of <strong>CIDR</strong> (Classless Inter-Domain Routing, RFC 1519).</p>
+<h2 id="ipv4-scopes-and-reserved-ranges">IPv4 Scopes and Reserved Ranges</h2>
+<p>Certain IPv4 address blocks are reserved by IANA for specialized purposes and are <strong>non-routable on the public global Internet</strong>:</p>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| RFC 1918 Private Address Spaces                                         |
+|                                                                         |
+| 10.0.0.0/8       : 10.0.0.0 - 10.255.255.255       (16,777,216 hosts)   |
+| 172.16.0.0/12    : 172.16.0.0 - 172.31.255.255     (1,048,576 hosts)    |
+| 192.168.0.0/16   : 192.168.0.0 - 192.168.255.255   (65,536 hosts)       |
++-------------------------------------------------------------------------+
+</code></pre>
+<h3 id="loopback-address-127-0-0-0-8">Loopback Address (<code>127.0.0.0/8</code>)</h3>
+<ul>
+<li>The entire <code>/8</code> block (<code>127.0.0.1</code> to <code>127.255.255.254</code>) is reserved for internal host inter-process communication.</li>
+<li>When an application transmits to <code>127.0.0.1</code>, the Linux kernel routes packets directly through the virtual <strong><code>lo</code> (loopback)</strong> network driver in RAM. Packets never reach a physical NIC and never generate electrical signals.</li>
+</ul>
+<h3 id="link-local-apipa-169-254-0-0-16-rfc-3927">Link-Local / APIPA (<code>169.254.0.0/16</code> - RFC 3927)</h3>
+<ul>
+<li>If a machine is set to dynamic DHCP configuration but receives no DHCP response (e.g. disconnected cable or dead DHCP server), the OS self-assigns an address from <code>169.254.0.0/16</code>.</li>
+<li>Operates strictly within the local physical segment. Routers unconditionally drop link-local packets.</li>
+</ul>
+<h3 id="carrier-grade-nat-100-64-0-0-10-rfc-6598">Carrier-Grade NAT (<code>100.64.0.0/10</code> - RFC 6598)</h3>
+<ul>
+<li>Reserved for ISP Shared Address Space. Used when an ISP places subscribers behind a carrier-level NAT. If your home router's WAN IP begins with <code>100.64.x.x</code> to <code>100.127.x.x</code>, <strong>you do not have a public IP</strong>, and standard port forwarding will fail.</li>
+</ul>
+<h2 id="ipv6-addressing-architecture">IPv6 Addressing Architecture</h2>
+<p>IPv6 uses <strong>128 binary bits</strong>, structured into eight 16-bit blocks (hextets) separated by colons and written in hexadecimal:</p>
+<div class="math"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mn mathvariant="bold">2001</mn><mo>:</mo><mn mathvariant="bold">0</mn><mi mathvariant="bold">d</mi><mi mathvariant="bold">b</mi><mn mathvariant="bold">8</mn><mo>:</mo><mn mathvariant="bold">85</mn><mi mathvariant="bold">a</mi><mn mathvariant="bold">3</mn><mo>:</mo><mn mathvariant="bold">0000</mn><mo>:</mo><mn mathvariant="bold">0000</mn><mo>:</mo><mn mathvariant="bold">8</mn><mi mathvariant="bold">a</mi><mn mathvariant="bold">2</mn><mi mathvariant="bold">e</mi><mo>:</mo><mn mathvariant="bold">0370</mn><mo>:</mo><mn mathvariant="bold">7334</mn></mrow><annotation encoding="application/x-tex">\mathbf{2001:0db8:85a3:0000:0000:8a2e:0370:7334}</annotation></semantics></math></span></div>
+<p>Total Theoretical IPv6 Address Space: <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>128</mn></msup><mo>≈</mo><mrow><mn mathvariant="bold">3.4028</mn><mo>×</mo><msup><mn mathvariant="bold">10</mn><mn mathvariant="bold">38</mn></msup></mrow></mrow><annotation encoding="application/x-tex">2^{128} \approx \mathbf{3.4028 \times 10^{38}}</annotation></semantics></math></span> addresses (over 667 quadrillion addresses per square millimeter of the Earth's surface).</p>
+<pre class="code"><code>Standard IPv6 Global Unicast Structure (/64 Subnet)
+┌───────────────────────────────────────────────┬───────────────────────────────────────────────┐
+│           64-bit Network Prefix               │          64-bit Interface Identifier (IID)    │
+│  Global Routing Prefix + Subnet Identifier    │        Derived via SLAAC, EUI-64, or Random   │
+└───────────────────────────────────────────────┴───────────────────────────────────────────────┘
+</code></pre>
+<h3 id="hexadecimal-compression-rules-rfc-5952">Hexadecimal Compression Rules (RFC 5952):</h3>
+<ol>
+<li><strong>Omit Leading Zeros</strong>: Within any 16-bit hextet, leading zeros are omitted (<code>:0042:</code> becomes <code>:42:</code>, <code>:0000:</code> becomes <code>:0:</code>).</li>
+<li><strong>Double Colon (<code>::</code>) Substitution</strong>: A single contiguous sequence of one or more 16-bit blocks of all zeros can be compressed to <code>::</code>. <strong>This can only be done once per address to prevent ambiguity.</strong>
+<ul>
+<li>Uncompressed: <code>fe80:0000:0000:0000:0202:b3ff:fe1e:8329</code></li>
+<li>Compressed: <code>fe80::202:b3ff:fe1e:8329</code></li>
+</ul>
+</li>
+</ol>
+<h2 id="ipv6-address-types-and-scopes">IPv6 Address Types and Scopes</h2>
+<p>IPv6 does not use broadcast addresses. Communication is strictly <strong>Unicast</strong>, <strong>Multicast</strong>, or <strong>Anycast</strong>.</p>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| IPv6 Address Scopes                                                     |
+|                                                                         |
+| ::1/128          : Loopback (localhost)                                 |
+| ::/128           : Unspecified address (source-only before allocation)  |
+| fe80::/10        : Link-Local Unicast (Valid only on local physical link|
+| fc00::/7         : Unique Local Address (ULA - Private corporate LAN)   |
+| 2000::/3         : Global Unicast Address (GUA - Public Internet)       |
+| ff00::/8         : Multicast (One-to-many delivery)                     |
++-------------------------------------------------------------------------+
+</code></pre>
+<h3 id="link-local-addresses-fe80-10">Link-Local Addresses (<code>fe80::/10</code>)</h3>
+<ul>
+<li>Automatically generated on <strong>every active IPv6 interface</strong>.</li>
+<li>Used for routing protocol peering (BGP/OSPF), DHCPv6 discovery, and neighbor resolution.</li>
+<li><strong>The Zone Index Identifier</strong>: Because every interface shares the <code>fe80::/10</code> prefix, commands must append the interface name (the zone index):<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ping</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> fe80::4a9b:cdff:fe12:3456%eth0</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ssh</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> user@fe80::4a9b:cdff:fe12:3456%wlan0</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h3 id="slaac-stateless-address-autoconfiguration-rfc-4862">SLAAC (Stateless Address Autoconfiguration - RFC 4862)</h3>
+<p>IPv6 eliminates the absolute requirement for a stateful DHCP server:</p>
+<ol>
+<li>When an interface comes up, the host sends an ICMPv6 <strong>Router Solicitation (RS)</strong>.</li>
+<li>The local router responds with an ICMPv6 <strong>Router Advertisement (RA)</strong> announcing the local <code>/64</code> network prefix.</li>
+<li>The host combines the <code>/64</code> prefix with its own 64-bit Interface Identifier (IID).</li>
+</ol>
+<h4 id="how-the-64-bit-iid-is-generated">How the 64-bit IID is Generated:</h4>
+<ul>
+<li><strong>Modified EUI-64 (Historical)</strong>: Splits the 48-bit MAC address in half, inserts <code>FF:FE</code> in the middle, and inverts the Universal/Local (U/L) bit.
+<ul>
+<li>MAC <code>00:1A:2B:3C:4D:5E</code> becomes IID <code>021a:2bff:fe3c:4d5e</code>.</li>
+<li><strong>Security Flaw</strong>: Embeds the physical hardware MAC address directly into the public IP, allowing global user tracking across networks.</li>
+</ul>
+</li>
+<li><strong>Privacy Extensions (RFC 4941 / RFC 7217 - Modern Default)</strong>: Generates a randomized, rotating IID for outbound connections, concealing the hardware MAC.</li>
+</ul>
+<h2 id="ipv4-vs-ipv6-compared">IPv4 vs. IPv6 compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Metric</th>
+<th style="text-align:left">IPv4</th>
+<th style="text-align:left">IPv6</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Address Length</strong></td>
+<td style="text-align:left">32 bits (4 bytes)</td>
+<td style="text-align:left">128 bits (16 bytes)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Address Notation</strong></td>
+<td style="text-align:left">Dotted Decimal (<code>192.168.1.1</code>)</td>
+<td style="text-align:left">Hexadecimal Colon (<code>2001:db8::1</code>)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Header Size</strong></td>
+<td style="text-align:left">20–60 bytes (Variable options)</td>
+<td style="text-align:left"><strong>40 bytes (Fixed layout)</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Address Allocation</strong></td>
+<td style="text-align:left">IANA Exhausted (Scarcity market)</td>
+<td style="text-align:left">Unlimited (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3.4</mn><mo>×</mo><msup><mn>10</mn><mn>38</mn></msup></mrow><annotation encoding="application/x-tex">3.4 \times 10^{38}</annotation></semantics></math></span>)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Broadcast Support</strong></td>
+<td style="text-align:left">Native Broadcast (<code>255.255.255.255</code>)</td>
+<td style="text-align:left"><strong>Eliminated (Multicast only)</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Dynamic Configuration</strong></td>
+<td style="text-align:left">DHCPv4</td>
+<td style="text-align:left">SLAAC (Router Advertisements) or DHCPv6</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>NAT Requirement</strong></td>
+<td style="text-align:left">Mandatory for SOHO / Enterprise</td>
+<td style="text-align:left"><strong>Obsolete (End-to-end connectivity)</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Link-Local Address</strong></td>
+<td style="text-align:left">Optional (APIPA fallback)</td>
+<td style="text-align:left"><strong>Mandatory on every interface</strong></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="duplicate-ip-address-conflicts">Duplicate IP Address Conflicts</h3>
+<ul>
+<li><strong>Symptom</strong>: Two computers on a LAN intermittently drop network connectivity, disconnect from SSH, or display &quot;IP Address Conflict&quot; warnings.</li>
+<li><strong>Cause</strong>: One machine was configured with a static IP (<code>192.168.1.50</code>) that falls inside the router's dynamic DHCP pool range. The DHCP server allocates <code>192.168.1.50</code> to a second host. The switch CAM table rapidly flaps between the two MAC addresses.</li>
+<li><strong>Rule</strong>: Never assign static IP addresses inside the active dynamic DHCP pool. Subdivide your subnet: e.g. <code>.2</code> to <code>.99</code> reserved for static servers; <code>.100</code> to <code>.254</code> allocated for dynamic DHCP leases.</li>
+</ul>
+<h3 id="binding-services-to-127-0-0-1-vs-1">Binding Services to <code>127.0.0.1</code> vs. <code>::1</code></h3>
+<ul>
+<li><strong>Symptom</strong>: An NGINX reverse proxy attempts to forward traffic to an internal Node.js backend using <code>proxy_pass http://localhost:3000;</code>, but fails intermittently with <code>502 Bad Gateway</code>.</li>
+<li><strong>Cause</strong>: Modern operating systems resolve <code>localhost</code> in <code>/etc/hosts</code> to both <code>::1</code> (IPv6 loopback) and <code>127.0.0.1</code> (IPv4 loopback). If the Node.js application only called <code>server.listen(3000, &quot;127.0.0.1&quot;)</code>, IPv6 connection attempts to <code>::1</code> are refused.</li>
+<li><strong>Fix</strong>: In production proxy definitions, avoid ambiguous <code>localhost</code> strings; explicitly specify the numerical loopback IP (<code>http://127.0.0.1:3000</code>), or bind backends to the IPv6 wildcard <code>::</code> (which accepts dual-stack connections).</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><a href="/docs/networking/addressing/subnetting-cidr-and-vlsm/" class="wikilink">Subnetting, CIDR and VLSM</a></li>
+<li><a href="/docs/networking/foundations/protocol-stacks-and-the-osi-model/" class="wikilink">Protocol stacks and the OSI model</a></li>
+<li><a href="/docs/networking/foundations/ethernet-switching-and-arp/" class="wikilink">Ethernet, switching and ARP</a></li>
+<li><a href="/docs/networking/routing/routing-gateways-and-mtu/" class="wikilink">Routing, gateways and MTU</a></li>
+<li><a href="/docs/networking/transport/sockets-and-ports/" class="wikilink">Sockets and ports</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-hierarchy-and-records/">DNS hierarchy and records</a><p>How the global DNS database is organised into zones, which servers answer for them and what each record type does.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-resolution-caching-and-security/">DNS resolution, caching and security</a><p>How a lookup is resolved step by step, where it is cached, and how DNS is attacked and protected.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/">Firewalls and stateful filtering</a><p>How stateful firewalls track connections, and what actually decides whether a service is exposed.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/ip-privacy-geolocation-and-ddos/">IP privacy, geolocation and DDoS</a><p>What a public IP address does and does not reveal, and how denial-of-service attacks work.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-hierarchy-and-records/">DNS hierarchy and records</a><p>How the global DNS database is organised into zones, which servers answer for them and what each record type does.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/foundations/ethernet-switching-and-arp/">Ethernet, switching and ARP</a><p>How frames move inside a local network and how ARP maps IP addresses to MAC addresses.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/ip-privacy-geolocation-and-ddos/">IP privacy, geolocation and DDoS</a><p>What a public IP address does and does not reveal, and how denial-of-service attacks work.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/routing/nat-pat-and-cgnat/">NAT, PAT and CGNAT</a><p>How address translation lets many devices share one public address, and why it makes peer-to-peer connections hard.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/foundations/network-hardware-and-vlans/">Network hardware and VLANs</a><p>The five devices inside a home router, how switches work, and how VLANs separate traffic.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/networking-glossary-and-reference/">Networking glossary and reference</a><p>Terms, standard ports, reserved address ranges, command cheat sheets and troubleshooting trees in one place.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/foundations/protocol-stacks-and-the-osi-model/">Protocol stacks and the OSI model</a><p>How layered protocols wrap data as it moves down and up the stack.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/addressing/subnetting-cidr-and-vlsm/">Subnetting, CIDR and VLSM</a><p>How to split an address block into subnets, with the binary arithmetic and worked calculations.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#ipv4-addressing-architecture">IPv4 Addressing Architecture</a></li><li class="l3"><a href="#the-abandonment-of-classful-addressing">The Abandonment of Classful Addressing</a></li><li class="l2"><a href="#ipv4-scopes-and-reserved-ranges">IPv4 Scopes and Reserved Ranges</a></li><li class="l3"><a href="#loopback-address-127-0-0-0-8">Loopback Address (127.0.0.0/8)</a></li><li class="l3"><a href="#link-local-apipa-169-254-0-0-16-rfc-3927">Link-Local / APIPA (169.254.0.0/16 - RFC 3927)</a></li><li class="l3"><a href="#carrier-grade-nat-100-64-0-0-10-rfc-6598">Carrier-Grade NAT (100.64.0.0/10 - RFC 6598)</a></li><li class="l2"><a href="#ipv6-addressing-architecture">IPv6 Addressing Architecture</a></li><li class="l3"><a href="#hexadecimal-compression-rules-rfc-5952">Hexadecimal Compression Rules (RFC 5952):</a></li><li class="l2"><a href="#ipv6-address-types-and-scopes">IPv6 Address Types and Scopes</a></li><li class="l3"><a href="#link-local-addresses-fe80-10">Link-Local Addresses (fe80::/10)</a></li><li class="l3"><a href="#slaac-stateless-address-autoconfiguration-rfc-4862">SLAAC (Stateless Address Autoconfiguration - RFC 4862)</a></li><li class="l2"><a href="#ipv4-vs-ipv6-compared">IPv4 vs. IPv6 compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#duplicate-ip-address-conflicts">Duplicate IP Address Conflicts</a></li><li class="l3"><a href="#binding-services-to-127-0-0-1-vs-1">Binding Services to 127.0.0.1 vs. ::1</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

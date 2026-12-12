@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neural Models and ONNX Runtime Engine · garden</title>
+<meta name="description" content="How fray picks a model, reads its tensor contract at runtime, loads ONNX Runtime safely and chooses a hardware provider.">
+<link rel="canonical" href="https://garden.realdhiru.me/projects/fray/neural-models-and-onnx-runtime-engine/">
+<meta property="og:title" content="Neural Models and ONNX Runtime Engine">
+<meta property="og:description" content="How fray picks a model, reads its tensor contract at runtime, loads ONNX Runtime safely and chooses a hardware provider.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/projects/fray/neural-models-and-onnx-runtime-engine/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/projects/">Projects</a><i>/</i><a href="/projects/fray/">fray</a><i>/</i><span>Neural Models and ONNX Runtime Engine</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Projects">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>5 min read</span></div><h1>Neural Models and ONNX Runtime Engine</h1><p class="lede">How fray picks a model, reads its tensor contract at runtime, loads ONNX Runtime safely and chooses a hardware provider.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/fray/">fray</a><a href="/tags/onnx/">onnx</a><a href="/tags/ort/">ort</a><a href="/tags/htdemucs/">htdemucs</a><a href="/tags/bs-roformer/">bs-roformer</a><a href="/tags/openvino/">openvino</a></span></div></header>
+<div class="prose"><p>Early fray versions chained several models in a graph (vocal extraction, recombine, karaoke; denoise, dereverb; 4-stem plus a guitar pass) on top of unverified placeholder models. That design failed four ways.</p>
+<h2 id="what-goes-wrong">What goes wrong</h2>
+<ol>
+<li><strong>Generation loss and phase cancellation.</strong> Running several 2-stem models in a row compounds STFT reconstruction error. Summing the stems in a DAW leaves an &quot;underwater&quot; shimmer from phase cancellation.</li>
+<li><strong>Hardcoded tensor signatures.</strong> ONNX exports differ: a <code>mix</code> waveform input, a <code>spec_real</code>/<code>spec_imag</code> pair, or a legacy 4D planar spectrogram. Hardcoding one crashes on every other architecture.</li>
+<li><strong>Memory-pattern OOM.</strong> ONNX Runtime's default <code>memory_pattern = true</code> pre-allocates large, persistent activation arenas on Transformer and Roformer attention blocks (HTDemucs, BS-Roformer). With a browser and a compositor running, that exhausts a 16 GB laptop.</li>
+<li><strong>Panics on a missing library.</strong> Calling <code>ort::init()</code> when <code>libonnxruntime.so</code> is absent (NixOS, Windows) panics inside C FFI initialization instead of giving a clean error.</li>
+</ol>
+<h2 id="model-registry">Model registry</h2>
+<p><code>registry/registry.json</code> (v2) lists the models. fray downloads them on first use from Hugging Face, with SHA-256 checks and byte-range resume (<code>crates/core/src/models/</code>). All bundled weights are single-pass, MIT-licensed community or FAIR models.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Model ID</th>
+<th style="text-align:left">Architecture</th>
+<th style="text-align:left">Stems</th>
+<th style="text-align:left">Chunk at 44.1 kHz</th>
+<th style="text-align:left">STFT <code>n_fft</code> / <code>hop</code></th>
+<th style="text-align:left">Size</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>htdemucs-6s</code> (default)</td>
+<td style="text-align:left">HTDemucs-6s FP16</td>
+<td style="text-align:left">drums, bass, other, vocals, guitar, piano</td>
+<td style="text-align:left">343980 (~7.8 s)</td>
+<td style="text-align:left">4096 / 1024</td>
+<td style="text-align:left">130 MB (136,428,532 B)</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>bs-roformer-sw-6stem</code></td>
+<td style="text-align:left">BS-Roformer-6s FP16</td>
+<td style="text-align:left">bass, drums, other, vocals, guitar, piano</td>
+<td style="text-align:left">176400 (4.0 s)</td>
+<td style="text-align:left">2048 / 512</td>
+<td style="text-align:left">336 MB (352,778,874 B)</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>htdemucs-4stem</code></td>
+<td style="text-align:left">HTDemucs-4s FP16</td>
+<td style="text-align:left">drums, bass, other, vocals</td>
+<td style="text-align:left">343980 (~7.8 s)</td>
+<td style="text-align:left">4096 / 1024</td>
+<td style="text-align:left">158 MB (165,612,636 B)</td>
+</tr>
+</tbody>
+</table></div>
+<p>fray separates all six instruments once instead of offering preset modes such as <code>karaoke</code> or <code>instrumental</code>. You can then mute, solo and mix every stem live and render any combination (<code>custom_mix</code>) with no extra inference pass.</p>
+<h2 id="reading-the-graph-signature">Reading the graph signature</h2>
+<p><code>run_model_chunk</code> in <code>crates/core/src/engine/inference.rs</code> inspects <code>sess.inputs()</code> and <code>sess.outputs()</code> at runtime and picks one of three contracts.</p>
+<ol>
+<li><strong>Contract A, dual-STFT Roformer</strong> (<code>spec_real</code>, <code>spec_imag</code> to <code>out_spec_real</code>, <code>out_spec_imag</code>).
+<ul>
+<li><code>DspProcessor::stft</code> turns <code>[2, chunk_samples]</code> audio into a <code>ComplexSpectrogram</code>.</li>
+<li>It is packed into two <code>Array4&lt;f32&gt;</code> tensors of shape <code>[1, C, F, T]</code>.</li>
+<li>The output <code>[1, S, C, F, T]</code> is unpacked per stem and inverted with <code>DspProcessor::istft(&amp;stem_spec, Some(num_samples))</code>.</li>
+</ul>
+</li>
+<li><strong>Contract B, multi-stem waveform graph</strong> (<code>mix</code> to <code>stems</code>, HTDemucs).
+<ul>
+<li>Input is a <code>[1, 2, chunk_samples]</code> <code>Array3&lt;f32&gt;</code>.</li>
+<li>The 4D output <code>[1, S, 2, num_samples]</code> is split into the <code>S</code> stems directly.</li>
+</ul>
+</li>
+<li><strong>Contract C, legacy 4D planar STFT</strong> (<code>[1, 4, F, T]</code> to <code>[1, 4, F, T]</code>).
+<ul>
+<li><code>stem1</code> is rebuilt with <code>istft</code>, and <code>stem2 = chunk - stem1</code>.</li>
+</ul>
+</li>
+</ol>
+<p>Real <code>.onnx</code> files never fall back to mock output. <code>is_mock_model</code> is true only when <code>model_path</code> is empty or <code>&quot;mock_model.onnx&quot;</code>, which happens in <code>cargo test</code> and <code>fray bench</code>.</p>
+<h2 id="creating-the-session">Creating the session</h2>
+<p><code>ort</code> 2.0.0-rc.15 is built with <code>load-dynamic</code> and <code>default-features = false</code>, with execution providers enabled. <code>create_session</code> does three things.</p>
+<ol>
+<li><strong>Finds the library.</strong> <code>find_onnxruntime_dylib</code> searches <code>LD_LIBRARY_PATH</code>, then <code>/usr/lib</code>, <code>/usr/local/lib</code>, <code>/lib64</code> and <code>/usr/lib64</code> for <code>libonnxruntime.so</code>, and calls <code>ort::init_from(&amp;dylib_path)</code>. If that fails, it wraps <code>ort::init()</code> in <code>std::panic::catch_unwind</code> so an FFI abort becomes a clean <code>InferenceError::Ort</code>.</li>
+<li><strong>Tunes memory and threads.</strong> Every <code>Session::builder</code> sets:
+<ul>
+<li><code>.with_optimization_level(GraphOptimizationLevel::Level3)</code></li>
+<li><code>.with_memory_pattern(false)</code>, which frees temporary arena slabs after each operator instead of pinning gigabytes of RAM per thread</li>
+<li><code>.with_intra_threads(physical_cores.saturating_sub(1).max(2))</code>, which leaves one physical core for the compositor and the TUI</li>
+</ul>
+</li>
+<li><strong>Caches chunks.</strong> <code>ChunkCache</code> (<code>crates/core/src/engine/cache.rs</code>) hashes <code>SHA-256(file_hash : model_id : preset_chunk_overlap_stems)</code> and stores finished chunk stems under <code>$XDG_CACHE_HOME/fray/chunks/&lt;key&gt;/</code>. An interrupted run resumes mid-track, and the cache is removed on completion.</li>
+</ol>
+<h2 id="choosing-a-hardware-provider">Choosing a hardware provider</h2>
+<p><code>detect_hardware</code> in <code>provider.rs</code> reads the OS, CPU architecture, physical cores and RAM (<code>sysinfo</code>), and GPU devices (sysfs vendor IDs, <code>lspci</code>). It then picks:</p>
+<ul>
+<li>macOS <code>aarch64</code>: <code>ExecutionProvider::CoreMl</code> (Neural Engine)</li>
+<li>NVIDIA on Linux or Windows: <code>Cuda</code></li>
+<li>AMD: <code>Migraphx</code> on Linux, <code>DirectMl</code> on Windows</li>
+<li>Intel CPU, iGPU or NPU (for example i5-13500H with Iris Xe): <code>OpenVino</code></li>
+<li>Any other Windows GPU: <code>DirectMl</code></li>
+<li>Otherwise: <code>Cpu</code></li>
+</ul>
+<p>If the chosen accelerator fails to initialize in the loaded ONNX Runtime, which is common when a distro ships a CPU-only <code>libonnxruntime.so</code>, fray logs a tracing warning and falls back to <code>Cpu</code>. The provider that was actually used is written to the progress output and to <code>_fray_audit.json</code>.</p>
+<h2 id="design-choices">Design choices</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Choice</th>
+<th style="text-align:left">Adopted</th>
+<th style="text-align:left">Rejected</th>
+<th style="text-align:left">Reason</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">Runtime</td>
+<td style="text-align:left"><code>ort</code> 2.0.0-rc.15, <code>load-dynamic</code></td>
+<td style="text-align:left"><code>tract</code> or <code>candle</code></td>
+<td style="text-align:left">They lack mature multi-backend GPU and NPU ops (OpenVINO, DirectML, CoreML) and transformer op coverage for BS-Roformer and HTDemucs. <code>load-dynamic</code> keeps the binary near 8 MB</td>
+</tr>
+<tr>
+<td style="text-align:left">Pipeline</td>
+<td style="text-align:left">One pass, six stems</td>
+<td style="text-align:left">Chained presets (<code>karaoke</code>, <code>instrumental</code>)</td>
+<td style="text-align:left">2x to 3x faster, no compounding phase artifacts, and any mix can be built afterwards</td>
+</tr>
+<tr>
+<td style="text-align:left">Memory</td>
+<td style="text-align:left"><code>with_memory_pattern(false)</code> and a chunk loop</td>
+<td style="text-align:left">Default <code>true</code></td>
+<td style="text-align:left">About 2 to 4% allocator overhead buys a stable peak RSS under 2 GB on 16 GB laptops</td>
+</tr>
+<tr>
+<td style="text-align:left">Providers</td>
+<td style="text-align:left">Detect, try, then fall back to CPU</td>
+<td style="text-align:left">Fail when the GPU library is missing</td>
+<td style="text-align:left">Works without setup on NixOS, Ubuntu, macOS and Windows</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<ol>
+<li><strong>NixOS has no <code>libonnxruntime.so</code> in <code>/usr/lib</code>.</strong> Without a <code>flake.nix</code> that wraps fray with <code>--prefix LD_LIBRARY_PATH : ...</code>, <code>load-dynamic</code> fails at run time. <code>find_onnxruntime_dylib</code> checks <code>LD_LIBRARY_PATH</code> first so a wrapped build finds <code>/nix/store/...-onnxruntime/lib/libonnxruntime.so</code> every time.</li>
+<li><strong>Too many threads cause stutter.</strong> Using all 16 logical threads on a hybrid P/E-core CPU such as the i5-13500H starves the Wayland compositor, the <code>cpal</code> callback and the Ratatui loop, and puts heavy SIMD work on slower E-cores. Capping at <code>physical_cores - 1</code> raises throughput and keeps the mouse responsive.</li>
+<li><strong>Silent mock fallback (fixed).</strong> Early prototypes quietly fell back to frequency-band filtering when an ONNX load failed. That hid bad downloads and shape mismatches behind filtered noise. Real paths now fail with a clear error.</li>
+</ol>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/projects/fray/" class="wikilink">fray</a></li>
+<li><a href="/projects/fray/pure-rust-audio-and-stft-pipeline/" class="wikilink">Pure-Rust Audio and STFT Pipeline</a></li>
+<li><a href="/projects/fray/mouse-first-tui-and-mixer-state-flow/" class="wikilink">Mouse-First TUI and Mixer State Flow</a></li>
+<li><a href="/projects/fray/distribution-media-downloader-and-architecture-decisions/" class="wikilink">Distribution, Media Downloader, and Architecture Decisions</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/fray/distribution-media-downloader-and-architecture-decisions/">Distribution, Media Downloader, and Architecture Decisions</a><p>How fray manages its own yt-dlp, packages for NixOS, builds on three operating systems and handles licences.</p></div></li><li><span class="stage stage-seedling" title="Seedling"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M12 15c0-2-1.5-4-5-4 0 2.5 1.5 4 5 4z"/></svg></span><div><a href="/projects/fray/">fray</a><p>A single-binary Rust terminal app that splits a song into six stems and lets you mix them live, with no cloud and no Python.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/fray/mouse-first-tui-and-mixer-state-flow/">Mouse-First TUI and Mixer State Flow</a><p>How fray keeps the terminal intact on crashes, routes mouse clicks with a per-frame hit map, and stays readable on any terminal theme.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/fray/pure-rust-audio-and-stft-pipeline/">Pure-Rust Audio and STFT Pipeline</a><p>How fray decodes, resamples, transforms and mixes audio in Rust without Python, and the edge cases that broke early versions.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#model-registry">Model registry</a></li><li class="l2"><a href="#reading-the-graph-signature">Reading the graph signature</a></li><li class="l2"><a href="#creating-the-session">Creating the session</a></li><li class="l2"><a href="#choosing-a-hardware-provider">Choosing a hardware provider</a></li><li class="l2"><a href="#design-choices">Design choices</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 114 63 100 60 74"/><g class="leaves"><ellipse cx="49.8" cy="123.8" rx="12" ry="5.0" transform="rotate(28 49.8 123.8)"/><ellipse cx="71.9" cy="107.1" rx="14" ry="5.9" transform="rotate(-28 71.9 107.1)"/><ellipse cx="46.4" cy="90.4" rx="16" ry="6.7" transform="rotate(28 46.4 90.4)"/><ellipse cx="70.2" cy="77.8" rx="12" ry="5.0" transform="rotate(-28 70.2 77.8)"/></g><ellipse class="bud" cx="60" cy="66" rx="6" ry="10"/></g></svg><p><b>Budding</b>Taking shape.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

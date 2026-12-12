@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boot, init and systemd · garden</title>
+<meta name="description" content="The path from firmware to a running system, and how systemd builds the service graph.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/linux/boot-init-and-systemd/">
+<meta property="og:title" content="Boot, init and systemd">
+<meta property="og:description" content="The path from firmware to a running system, and how systemd builds the service graph.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/linux/boot-init-and-systemd/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/linux/">Linux foundations</a><i>/</i><span>Boot, init and systemd</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>6 min read</span></div><h1>Boot, init and systemd</h1><p class="lede">The path from firmware to a running system, and how systemd builds the service graph.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/linux/">linux</a><a href="/tags/boot/">boot</a><a href="/tags/uefi/">uefi</a><a href="/tags/initramfs/">initramfs</a><a href="/tags/systemd/">systemd</a><a href="/tags/pid1/">pid1</a><a href="/tags/architecture/">architecture</a></span></div></header>
+<div class="prose"><p>Booting a modern Linux system transitions execution from motherboard firmware through bootloader stages, early userspace memory disks, root filesystem pivoting, and finally hands control to the system manager (PID 1), which constructs the service dependency graph.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many engineers view booting as a black-box sequence where turning on a PC directly boots into a desktop, and regard systemd as a simple shell-script runner replacing legacy <code>/etc/init.d/</code> SysV scripts.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>The <code>After=</code> vs. <code>Requires=</code> Trap</strong>: Writing a systemd service with <code>Requires=network.target</code> and assuming it will only start after the network is up. In systemd, <code>Requires=</code> defines <strong>dependency</strong>, not <strong>ordering</strong>. Without an explicit <code>After=network.target</code>, systemd starts both units simultaneously in parallel, causing network connection failures.</li>
+<li><strong>Missing Kernel Modules in Early Userspace</strong>: Encrypting root storage via LUKS or using NVMe/RAID, but failing to include the required storage controller or cryptographic kernel modules in the <code>initramfs</code>. The kernel boots, fails to find the root device, and drops to an emergency shell (<code>dracut:/#</code>).</li>
+<li><strong>Shutdown Deadlocks (The 90-Second Hang)</strong>: A system service holds open file descriptors on an unmounted network filesystem (NFS) or external mount. When systemd attempts to unmount storage, the mount fails, triggering a 90-second timeout (<code>A stop job is running for...</code>) before the kernel forcibly kills the process.</li>
+</ol>
+<h2 id="the-5-stages-of-the-linux-boot-pipeline">The 5 Stages of the Linux Boot Pipeline</h2>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| Stage 1: Hardware Firmware (UEFI / BIOS)                                |
+| Power-On Self Test (POST) -&gt; Reads EFI System Partition (ESP)           |
++-------------------------------------------------------------------------+
+                                    |
+                                    v
++-------------------------------------------------------------------------+
+| Stage 2: Bootloader (systemd-boot / GRUB)                               |
+| Reads boot entry -&gt; Loads vmlinuz (Kernel) &amp; initramfs into RAM         |
++-------------------------------------------------------------------------+
+                                    |
+                                    v
++-------------------------------------------------------------------------+
+| Stage 3: Kernel Initialization                                          |
+| Decompresses kernel -&gt; Initializes CPU/MMU/ACPI -&gt; Spawns PID 1 in RAM  |
++-------------------------------------------------------------------------+
+                                    |
+                                    v
++-------------------------------------------------------------------------+
+| Stage 4: Early Userspace (Initramfs / Initrd)                           |
+| Mounts /sys, /proc -&gt; Loads storage drivers -&gt; Decrypts LUKS            |
+| Mounts real root to /sysroot -&gt; switch_root to permanent storage        |
++-------------------------------------------------------------------------+
+                                    |
+                                    v
++-------------------------------------------------------------------------+
+| Stage 5: System Manager (systemd PID 1)                                 |
+| Assembles dependency graph -&gt; Socket activation -&gt; Starts targets       |
++-------------------------------------------------------------------------+
+</code></pre>
+<h3 id="stage-1-motherboard-firmware-uefi-vs-legacy-bios">Stage 1: Motherboard Firmware (UEFI vs. Legacy BIOS)</h3>
+<ul>
+<li><strong>Legacy BIOS</strong>: Reads the Master Boot Record (MBR) from Sector 0 (512 bytes) of the boot disk. Extremely limited space forced complex multi-stage boot code.</li>
+<li><strong>Modern UEFI</strong>: Reads a standard FAT32 partition called the <strong>EFI System Partition (ESP)</strong> (<code>/boot</code> or <code>/boot/efi</code>). Loads signed 64-bit PE/COFF executable binaries (<code>.efi</code>) directly from NVRAM configuration variables.</li>
+</ul>
+<h3 id="stage-2-bootloader-execution">Stage 2: Bootloader Execution</h3>
+<ul>
+<li>Bootloaders (<code>systemd-boot</code>, <code>GRUB2</code>, <code>Limine</code>) present boot menus, pass kernel command-line arguments (<code>/proc/cmdline</code>, e.g., <code>init=/nix/store/.../init loglevel=4</code>), and load two artifacts into physical RAM:
+<ol>
+<li><strong><code>vmlinuz</code></strong>: The compressed Linux kernel binary containing built-in architecture drivers.</li>
+<li><strong><code>initramfs</code></strong>: A compressed <code>cpio</code> archive containing early userspace tools and kernel modules.</li>
+</ol>
+</li>
+</ul>
+<h3 id="stage-3-kernel-execution">Stage 3: Kernel Execution</h3>
+<p>The kernel initializes memory management (PML4 page tables), ACPI hardware tables, timer subsystems, and detects physical hardware buses. It unpacks the <code>initramfs</code> into a root RAM-disk (<code>rootfs</code>) and executes <code>/init</code>.</p>
+<h3 id="stage-4-early-userspace-and-switch-root">Stage 4: Early Userspace &amp; <code>switch_root</code></h3>
+<p>Because modern root filesystems often reside on complex block devices (LUKS encryption, LVM volumes, RAID arrays, ZFS pools, or NVMe fabrics), the kernel cannot mount <code>/</code> directly.</p>
+<ol>
+<li>The <code>initramfs</code> script loads storage and encryption drivers.</li>
+<li>Prompts for disk passphrase or fetches TPM2 encryption keys.</li>
+<li>Mounts the real root storage filesystem at <code>/sysroot</code>.</li>
+<li>Executes <strong><code>switch_root</code></strong> (or <code>pivot_root</code>):
+<ul>
+<li>Recursively moves <code>/sysroot</code> to <code>/</code>.</li>
+<li>Frees all RAM occupied by the temporary initramfs.</li>
+<li>Calls <code>execve(&quot;/sbin/init&quot;)</code> (or the NixOS system init binary), establishing PID 1.</li>
+</ul>
+</li>
+</ol>
+<h2 id="systemd-architecture-and-the-dependency-state-engine">systemd Architecture and the Dependency State Engine</h2>
+<p>Upon acquiring PID 1, systemd acts as the root supervisor of the operating system.</p>
+<h3 id="unit-types">Unit Types</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Unit Extension</th>
+<th style="text-align:left">Resource Managed</th>
+<th style="text-align:left">Key Operational Trait</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong><code>.service</code></strong></td>
+<td style="text-align:left">Background daemon or one-shot script</td>
+<td style="text-align:left">Process lifecycle supervision, restart policies, cgroup containment</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>.socket</code></strong></td>
+<td style="text-align:left">IPC socket (<code>AF_UNIX</code> or <code>AF_INET</code>)</td>
+<td style="text-align:left">Enables lazy socket activation and parallel daemon startup</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>.timer</code></strong></td>
+<td style="text-align:left">Monotonic or calendar schedule</td>
+<td style="text-align:left">Kernel <code>timerfd</code> integration; replaces legacy cron</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>.mount</code></strong></td>
+<td style="text-align:left">Filesystem mount point</td>
+<td style="text-align:left">Encapsulates <code>/etc/fstab</code> mounts into systemd dependency tree</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>.target</code></strong></td>
+<td style="text-align:left">Synchronization milestone</td>
+<td style="text-align:left">Groups units into logical execution states (e.g. <code>graphical.target</code>)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>.slice</code></strong></td>
+<td style="text-align:left">Resource management cgroup</td>
+<td style="text-align:left">Hierarchical cgroup tree (<code>system.slice</code>, <code>user.slice</code>)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>.path</code></strong></td>
+<td style="text-align:left">Filesystem watch</td>
+<td style="text-align:left">Kernel <code>inotify</code> trigger that activates a matching service</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="dependency-vs-ordering-the-critical-distinction">Dependency vs. Ordering: The Critical Distinction</h3>
+<p>systemd completely separates <strong>why</strong> a unit starts from <strong>when</strong> it starts:</p>
+<pre class="code"><code>Dependency Semantics (What must be running?)
+  Requires=B   -&gt; Hard dependency. If B fails, A fails immediately.
+  Wants=B      -&gt; Soft dependency. A starts even if B fails.
+  BindsTo=B    -&gt; Hardest binding. If B terminates at runtime, A is killed.
+  PartOf=B     -&gt; Administrative binding. Restarting B restarts A.
+
+Ordering Semantics (In what sequence do they execute?)
+  After=B      -&gt; If both are scheduled, wait for B to finish before starting A.
+  Before=B     -&gt; If both are scheduled, wait for A to finish before starting B.
+</code></pre>
+<p><strong>Rule</strong>: <code>Requires=</code> without <code>After=</code> causes systemd to launch both units simultaneously. Always declare both:</p>
+<pre data-lang="ini" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">[Unit]</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">Description</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">=Database Worker</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">Requires</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">=postgresql.service</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">After</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">=postgresql.service</span></span>
+<span class="line"></span></code></pre><h2 id="socket-activation-mechanics">Socket Activation Mechanics</h2>
+<p>Socket activation eliminates boot serialization deadlocks:</p>
+<pre class="code"><code>systemd creates &amp; binds socket (/run/dbus/system_bus_socket)
+                   |
+     +-------------+-------------+
+     |                           |
+Client connects to socket   Daemon not started yet
+     |                           |
+Kernel buffers data in socket buffer
+     |
+systemd epoll detects incoming connection
+     |
+systemd forks and execs daemon binary (PID 450)
+     |
+systemd passes open socket as FD 3 (SD_LISTEN_FDS_START)
+     |
+Daemon calls read(3) -&gt; Immediately processes client request
+</code></pre>
+<ol>
+<li>systemd binds all <code>.socket</code> units before launching any <code>.service</code> units.</li>
+<li>Even if a service takes 5 seconds to start, clients can connect immediately; their requests buffer safely in the kernel socket buffer.</li>
+<li>Services do not need to coordinate startup sequences, enabling maximum parallel CPU utilization during boot.</li>
+</ol>
+<h2 id="linux-init-systems-compared">Linux Init Systems compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Dimension</th>
+<th style="text-align:left">systemd</th>
+<th style="text-align:left">SysVinit</th>
+<th style="text-align:left">OpenRC</th>
+<th style="text-align:left">Runit</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Startup Paradigm</strong></td>
+<td style="text-align:left">Concurrent (Socket-activated)</td>
+<td style="text-align:left">Serial (Sequential scripts)</td>
+<td style="text-align:left">Dependency-based scripts</td>
+<td style="text-align:left">Process supervision</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Process Tracking</strong></td>
+<td style="text-align:left">Cgroups v2 (Cannot escape)</td>
+<td style="text-align:left">PID files (Prone to stale locks)</td>
+<td style="text-align:left">PID files / Cgroups</td>
+<td style="text-align:left">Process trees / PID files</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Configuration DSL</strong></td>
+<td style="text-align:left">Declarative INI tables</td>
+<td style="text-align:left">Imperative Shell Scripts</td>
+<td style="text-align:left">Imperative Shell Scripts</td>
+<td style="text-align:left">Directory of <code>run</code> scripts</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Service Activation</strong></td>
+<td style="text-align:left">Socket, Timer, D-Bus, Path</td>
+<td style="text-align:left">Manual invocation</td>
+<td style="text-align:left">Manual invocation</td>
+<td style="text-align:left">Continuous supervision</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Adoption</strong></td>
+<td style="text-align:left">Standard across 90%+ distros</td>
+<td style="text-align:left">Legacy systems</td>
+<td style="text-align:left">Alpine Linux, Gentoo</td>
+<td style="text-align:left">Void Linux</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-cyclical-ordering-deadlock">The Cyclical Ordering Deadlock</h3>
+<ul>
+<li><strong>Symptom</strong>: System hangs during boot or emergency shell opens with log: <code>Found ordering cycle on ... Breaking ordering cycle by deleting job ...</code>.</li>
+<li><strong>Cause</strong>: Unit <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi></mrow><annotation encoding="application/x-tex">A</annotation></semantics></math></span> declared <code>After=B.service</code>, Unit <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi></mrow><annotation encoding="application/x-tex">B</annotation></semantics></math></span> declared <code>After=C.service</code>, and Unit <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi></mrow><annotation encoding="application/x-tex">C</annotation></semantics></math></span> declared <code>After=A.service</code>. systemd detects the loop in its Directed Acyclic Graph (DAG) and forcibly breaks the cycle by arbitrarily dropping one of the units from the transaction.</li>
+<li><strong>Diagnostic Command</strong>: Run <code>systemd-analyze verify &lt;unit&gt;</code> or <code>systemd-analyze dot</code> to render the dependency graph.</li>
+</ul>
+<h3 id="the-stale-run-nologin-lockout">The Stale <code>/run/nologin</code> Lockout</h3>
+<ul>
+<li><strong>Symptom</strong>: Users cannot log in via SSH or TTY; login immediately drops with <code>System is going down</code>.</li>
+<li><strong>Cause</strong>: A failed boot or interrupted shutdown left a residual <code>/run/nologin</code> file. Modern display managers and PAM modules check this file to prevent logins during shutdown.</li>
+<li><strong>Fix</strong>: Boot into rescue mode and remove <code>/run/nologin</code>.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/linux/linux-foundations/" class="wikilink">Linux foundations</a></li>
+<li><a href="/docs/nix/linux/processes-threads-and-namespaces/" class="wikilink">Processes, threads and namespaces</a></li>
+<li><a href="/docs/nix/linux/ipc-and-event-systems/" class="wikilink">IPC and event systems</a></li>
+<li><a href="/docs/nix/linux/d-bus/" class="wikilink">D-Bus</a></li>
+<li><a href="/docs/nix/linux/power-and-event-design/" class="wikilink">Power and event design</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/blog/replacing-timers-with-events-in-a-desktop-shell/">Replacing timers with events in a desktop shell</a><p>How my QuickShell widgets went from polling loops to file watchers, systemd timers and animations, and what each swap saved.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/dynamic-linking-and-the-stat-storm/">Dynamic linking and the stat storm</a><p>Why a store-based system makes the dynamic linker slow, and how RUNPATH changes library lookup.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/packaging/elf-binaries-and-patchelf/">ELF binaries and patchelf</a><p>How ELF binaries find their linker and libraries, and how patchelf makes foreign binaries run on NixOS.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/desktop/linux-graphics-stack-drm-and-kms/">Linux graphics stack, DRM and KMS</a><p>How the kernel's DRM and KMS subsystems separate rendering from scanout and talk to the display.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/d-bus/">D-Bus</a><p>The message bus that connects system daemons, compositors and desktop applications on Linux.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/nixos/host-services-hardware-and-state/">Host services, hardware and state</a><p>Where a declarative NixOS configuration meets drivers and mutable machine state.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/linux-foundations/">Linux foundations</a><p>What a Linux distribution is made of, with the distribution-specific conventions stripped away.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/memory-management/">Memory management</a><p>How the kernel and MMU virtualise memory, with paging, page faults and the page cache.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/netfilter-iptables-and-nftables/">Netfilter, iptables and nftables</a><p>How the kernel hooks, tables and chains filter, route and rewrite packets.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/nixos/nixos-activation/">NixOS activation</a><p>How switch-to-configuration turns a built system closure into the running system.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/nixos/nixos-recovery-and-data-safety/">NixOS recovery and data safety</a><p>What a generation rollback restores and what it cannot, and how to plan for the rest.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/processes-threads-and-namespaces/">Processes, threads and namespaces</a><p>How Linux represents tasks, schedules them and isolates them with namespaces and cgroups.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/nixos-desktop/quickshell-problems/">QuickShell Problems</a><p>Network tab that did nothing, duplicate bars from a lock wrapper, a daemon that logged &quot;Unknown&quot;, and the desk notes widget.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#the-5-stages-of-the-linux-boot-pipeline">The 5 Stages of the Linux Boot Pipeline</a></li><li class="l3"><a href="#stage-1-motherboard-firmware-uefi-vs-legacy-bios">Stage 1: Motherboard Firmware (UEFI vs. Legacy BIOS)</a></li><li class="l3"><a href="#stage-2-bootloader-execution">Stage 2: Bootloader Execution</a></li><li class="l3"><a href="#stage-3-kernel-execution">Stage 3: Kernel Execution</a></li><li class="l3"><a href="#stage-4-early-userspace-and-switch-root">Stage 4: Early Userspace &amp; switch_root</a></li><li class="l2"><a href="#systemd-architecture-and-the-dependency-state-engine">systemd Architecture and the Dependency State Engine</a></li><li class="l3"><a href="#unit-types">Unit Types</a></li><li class="l3"><a href="#dependency-vs-ordering-the-critical-distinction">Dependency vs. Ordering: The Critical Distinction</a></li><li class="l2"><a href="#socket-activation-mechanics">Socket Activation Mechanics</a></li><li class="l2"><a href="#linux-init-systems-compared">Linux Init Systems compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-cyclical-ordering-deadlock">The Cyclical Ordering Deadlock</a></li><li class="l3"><a href="#the-stale-run-nologin-lockout">The Stale /run/nologin Lockout</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

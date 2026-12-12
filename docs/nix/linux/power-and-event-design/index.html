@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Power and event design · garden</title>
+<meta name="description" content="CPU and PCIe power states, why racing to sleep saves energy, and why event-driven software beats polling.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/linux/power-and-event-design/">
+<meta property="og:title" content="Power and event design">
+<meta property="og:description" content="CPU and PCIe power states, why racing to sleep saves energy, and why event-driven software beats polling.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/linux/power-and-event-design/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/linux/">Linux foundations</a><i>/</i><span>Power and event design</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>6 min read</span></div><h1>Power and event design</h1><p class="lede">CPU and PCIe power states, why racing to sleep saves energy, and why event-driven software beats polling.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/linux/">linux</a><a href="/tags/power/">power</a><a href="/tags/c-states/">c-states</a><a href="/tags/aspm/">aspm</a><a href="/tags/race-to-sleep/">race-to-sleep</a><a href="/tags/thermal/">thermal</a><a href="/tags/event-driven/">event-driven</a></span></div></header>
+<div class="prose"><p>Energy consumption in modern computing systems is governed by the physics of semiconductor switching, dynamic voltage scaling, and hardware sleep states. Maximizing battery longevity and thermal headroom requires an event-driven systems architecture that eliminates software wakeups, allowing CPU cores and PCIe buses to collapse into deep hardware sleep.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many practitioners believe that power conservation is achieved by capping CPU maximum clock frequencies (e.g. locking a CPU to 800 MHz) and that periodic bash polling loops (<code>sleep 1</code>) consume negligible energy.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>The Clock-Throttling Anti-Pattern</strong>: Artificially capping CPU frequency forces compute-intensive tasks (JIT compilation, web page rendering, vector math) to execute for substantially longer durations. Because the CPU remains trapped in the active state (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mn>0</mn></mrow><annotation encoding="application/x-tex">C0</annotation></semantics></math></span>) with memory controllers and voltage rails fully energized, the total energy consumed (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>E</mi><mo>=</mo><mo>∫</mo><mi>P</mi><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo><mtext> </mtext><mi>d</mi><mi>t</mi></mrow><annotation encoding="application/x-tex">E = \int P(t) \, dt</annotation></semantics></math></span>) is significantly higher than finishing the workload at peak frequency and instantly dropping into package sleep.</li>
+<li><strong>Package C-State Lockout via Polling</strong>: Modern processors possess separate Core C-states and Package C-states. While individual cores can enter <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mn>6</mn></mrow><annotation encoding="application/x-tex">C6</annotation></semantics></math></span> quickly, the CPU <strong>Package</strong> can only drop to ultra-low-power states (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mn>8</mn><mi mathvariant="normal">/</mi><mi>C</mi><mn>10</mn></mrow><annotation encoding="application/x-tex">C8/C10</annotation></semantics></math></span>, consuming <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>&lt;</mo><mn>0.8</mn><mtext>W</mtext></mrow><annotation encoding="application/x-tex">&lt;0.8\text{W}</annotation></semantics></math></span>) if <strong>all</strong> cores, memory controllers, integrated graphics, and uncore buses remain completely idle simultaneously. A single script waking up every 50ms to read battery status prevents the package from ever entering <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mn>8</mn><mi mathvariant="normal">/</mi><mi>C</mi><mn>10</mn></mrow><annotation encoding="application/x-tex">C8/C10</annotation></semantics></math></span>, halving laptop battery life.</li>
+<li><strong>Broken PCIe ASPM Transitions</strong>: If a connected PCIe peripheral (e.g. an unoptimized NVMe drive or Thunderbolt controller) fails to negotiate Active State Power Management (ASPM L1 substates), the PCIe root port remains at full voltage (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi><mn>0</mn></mrow><annotation encoding="application/x-tex">L0</annotation></semantics></math></span>), blocking CPU package C-states entirely.</li>
+</ol>
+<h2 id="hardware-power-states-acpi-c-states-and-p-states">Hardware Power States: ACPI, C-States, and P-States</h2>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| Global ACPI States (G0: Working, G1: Suspend-to-RAM, G2: Soft-Off)      |
++-------------------------------------------------------------------------+
+                                    |
++-------------------------------------------------------------------------+
+| Device States (D0: Fully Active, D3hot: Low Power, D3cold: Power Cut)  |
++-------------------------------------------------------------------------+
+                                    |
+        +---------------------------+---------------------------+
+        |                                                       |
+        v                                                       v
++-------------------------------+       +-------------------------------+
+| CPU C-States (Idle States)    |       | CPU P-States (Execution)      |
+| C0: Active Execution          |       | Frequency &amp; Voltage Scaling   |
+| C1/C1E: Clock Gating          |       | P0: Max Turbo Boost           |
+| C6: Core Power Gated, VDD cut |       | P1: Nominal Base Clock        |
+| C8/C10: Package Sleep (&lt;0.8W) |       | Pn: Minimum Frequency         |
++-------------------------------+       +-------------------------------+
+</code></pre>
+<h3 id="cpu-c-states-idle-states">CPU C-States (Idle States)</h3>
+<p>When the Linux scheduler finds no runnable tasks in its runqueue (<code>TASK_RUNNING == 0</code>), it executes the CPU idle loop (<code>drivers/cpuidle/</code>):</p>
+<ul>
+<li><strong><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mn>0</mn></mrow><annotation encoding="application/x-tex">C0</annotation></semantics></math></span> (Active)</strong>: CPU is actively executing instructions.</li>
+<li><strong><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mn>1</mn><mi mathvariant="normal">/</mi><mi>C</mi><mn>1</mn><mi>E</mi></mrow><annotation encoding="application/x-tex">C1 / C1E</annotation></semantics></math></span> (Halt)</strong>: Instructions halted via the <code>HLT</code> instruction; execution pipeline clocks are gated. Transition latency: <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>1</mn><mtext> </mtext><mi>μ</mi><mtext>s</mtext></mrow><annotation encoding="application/x-tex">\approx 1\,\mu\text{s}</annotation></semantics></math></span>.</li>
+<li><strong><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mn>6</mn></mrow><annotation encoding="application/x-tex">C6</annotation></semantics></math></span> (Deep Power Down)</strong>: Core voltage collapsed; L1 and L2 caches are flushed to the shared L3 cache; internal clocks stopped. Transition latency: <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>50</mn><mtext>–</mtext><mn>100</mn><mtext> </mtext><mi>μ</mi><mtext>s</mtext></mrow><annotation encoding="application/x-tex">\approx 50–100\,\mu\text{s}</annotation></semantics></math></span>.</li>
+<li><strong><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mn>8</mn><mi mathvariant="normal">/</mi><mi>C</mi><mn>10</mn></mrow><annotation encoding="application/x-tex">C8 / C10</annotation></semantics></math></span> (Package Deep Sleep)</strong>: All cores power-gated; L3 cache partially or fully flushed; ring bus disabled; DRAM placed in self-refresh; external system agent voltage rails drop to near zero. System power drops from <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>15</mn><mtext>W–</mtext><mn>30</mn><mtext>W</mtext></mrow><annotation encoding="application/x-tex">15\text{W}–30\text{W}</annotation></semantics></math></span> down to <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.5</mn><mtext>W–</mtext><mn>1.0</mn><mtext>W</mtext></mrow><annotation encoding="application/x-tex">0.5\text{W}–1.0\text{W}</annotation></semantics></math></span>. Transition latency: <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>200</mn><mtext>–</mtext><mn>500</mn><mtext> </mtext><mi>μ</mi><mtext>s</mtext></mrow><annotation encoding="application/x-tex">\approx 200–500\,\mu\text{s}</annotation></semantics></math></span>.</li>
+</ul>
+<h3 id="cpu-p-states-and-energy-performance-preference-epp">CPU P-States and Energy Performance Preference (EPP)</h3>
+<p>In active execution (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mn>0</mn></mrow><annotation encoding="application/x-tex">C0</annotation></semantics></math></span>), power consumption follows the CMOS switching equation:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo>=</mo><mi>C</mi><mo>⋅</mo><msup><mi>V</mi><mn>2</mn></msup><mo>⋅</mo><mi>f</mi><mo>+</mo><msub><mi>P</mi><mtext>static</mtext></msub></mrow><annotation encoding="application/x-tex">P = C \cdot V^2 \cdot f + P_{\text{static}}</annotation></semantics></math></span>$
+Because operating voltage (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi></mrow><annotation encoding="application/x-tex">V</annotation></semantics></math></span>) scales non-linearly with frequency (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>f</mi></mrow><annotation encoding="application/x-tex">f</annotation></semantics></math></span>), higher frequencies incur quadratically higher instantaneous power.</p>
+<p>Modern Linux uses hardware-managed P-states (Intel Speed Shift / AMD CPPC):</p>
+<ul>
+<li><strong><code>intel_pstate</code> / <code>amd-pstate-epp</code></strong>: The operating system delegates microsecond-level frequency selection to autonomous on-chip hardware microcode.</li>
+<li><strong>Energy Performance Preference (EPP)</strong>: Set via sysfs (<code>/sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference</code>):
+<ul>
+<li><code>performance</code>: Hardware ramps to peak clock instantly; ignores energy cost.</li>
+<li><code>balance_performance</code>: Rapid ramp-up for interactive bursts; returns instantly to idle. Ideal for low-latency desktop compositing without battery penalty.</li>
+<li><code>balance_power</code>: Moderate frequency scaling bias favoring battery life.</li>
+<li><code>power</code>: Strict frequency conservative bias; sluggish interactive responsiveness.</li>
+</ul>
+</li>
+</ul>
+<h2 id="pcie-active-state-power-management-aspm">PCIe Active State Power Management (ASPM)</h2>
+<p>PCIe links connect GPUs, NVMe drives, Wi-Fi chipsets, and network controllers to the CPU root complex. Leaving links at full signaling speed (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi><mn>0</mn></mrow><annotation encoding="application/x-tex">L0</annotation></semantics></math></span>) consumes significant power.</p>
+<h3 id="aspm-link-states">ASPM Link States</h3>
+<ul>
+<li><strong><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi><mn>0</mn></mrow><annotation encoding="application/x-tex">L0</annotation></semantics></math></span></strong>: Fully operational PCIe physical link.</li>
+<li><strong><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi><mn>0</mn><mi>s</mi></mrow><annotation encoding="application/x-tex">L0s</annotation></semantics></math></span></strong>: Fast standby mode. Link transmitter enters low power during brief communication gaps. Wakeup latency: <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>&lt;</mo><mn>1</mn><mtext> </mtext><mi>μ</mi><mtext>s</mtext></mrow><annotation encoding="application/x-tex">&lt;1\,\mu\text{s}</annotation></semantics></math></span>.</li>
+<li><strong><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi><mn>1</mn></mrow><annotation encoding="application/x-tex">L1</annotation></semantics></math></span></strong>: Complete transceiver shutdown. PLLs and clocks are gated. Wakeup latency: <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>10</mn><mtext>–</mtext><mn>30</mn><mtext> </mtext><mi>μ</mi><mtext>s</mtext></mrow><annotation encoding="application/x-tex">\approx 10–30\,\mu\text{s}</annotation></semantics></math></span>.</li>
+<li><strong><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi><mn>1.1</mn></mrow><annotation encoding="application/x-tex">L1.1</annotation></semantics></math></span> and <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi><mn>1.2</mn></mrow><annotation encoding="application/x-tex">L1.2</annotation></semantics></math></span> (L1 Substates)</strong>: Clocks completely powered off; common mode voltages removed. Reduces idle link power by <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>95</mn><mi mathvariant="normal">%</mi><mo>+</mo></mrow><annotation encoding="application/x-tex">95\%+</annotation></semantics></math></span>.</li>
+</ul>
+<h3 id="linux-aspm-policy-configuration">Linux ASPM Policy Configuration</h3>
+<p>Inspect and control ASPM via <code>/sys/module/pcie_aspm/parameters/policy</code>:</p>
+<ul>
+<li><code>performance</code>: Disables ASPM entirely (lowest latency, highest power).</li>
+<li><code>default</code>: Uses firmware BIOS defaults.</li>
+<li><code>powersave</code>: Enables <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi><mn>0</mn><mi>s</mi></mrow><annotation encoding="application/x-tex">L0s</annotation></semantics></math></span> and <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi><mn>1</mn></mrow><annotation encoding="application/x-tex">L1</annotation></semantics></math></span> where supported.</li>
+<li><code>powersupersave</code>: Forcibly enables <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi><mn>1</mn></mrow><annotation encoding="application/x-tex">L1</annotation></semantics></math></span> substates across all compatible devices, overriding conservative BIOS flags.</li>
+</ul>
+<h2 id="the-physics-of-race-to-sleep-race-to-idle">The Physics of Race-to-Sleep (Race-to-Idle)</h2>
+<pre class="code"><code>Scenario A: Clock-Throttled Execution (800 MHz)
+Power (W)
+ ^
+5W |-----------------------------------------| (Trapped in C0 for 5 seconds)
+   |                                         |
+0W +-----------------------------------------+--------&gt; Time
+   Total Energy = 5W * 5s = 25 Joules
+
+Scenario B: Race-to-Sleep at Peak Boost (4.5 GHz)
+Power (W)
+ ^
+25W|----| (In C0 for 0.2s)
+   |    |
+0.5W    +------------------------------------| (In C10 Package Sleep for 4.8s)
+0W +----+------------------------------------+--------&gt; Time
+   Total Energy = (25W * 0.2s) + (0.5W * 4.8s) = 5.0 + 2.4 = 7.4 Joules (70% Reduction)
+</code></pre>
+<h3 id="the-invariant">The Invariant</h3>
+<p>For bursty interactive workloads (web browsing, UI rendering, compilation passes), <strong>Race-to-Sleep</strong> consumes significantly less energy than running at lower frequencies because it maximizes the percentage of wall-clock time the hardware package resides in <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mn>8</mn><mi mathvariant="normal">/</mi><mi>C</mi><mn>10</mn></mrow><annotation encoding="application/x-tex">C8/C10</annotation></semantics></math></span>.</p>
+<h2 id="event-driven-vs-polling-architecture">Event-Driven vs. Polling Architecture</h2>
+<p>Software architecture dictates hardware sleep efficiency.</p>
+<pre class="code"><code>Polling Architecture (Antipattern)
+CPU State:
+C0  |  |  |  |  |  |  |  |  |  | (Wakes up every 50ms)
+C10 |__|__|__|__|__|__|__|__|__| (Never settles; package sleep locked out)
+Time ----------------------------&gt;
+
+Event-Driven Architecture (Optimal)
+CPU State:
+C0  |                     |      (Only wakes on genuine hardware events)
+C10 |_____________________|_____ (Continuous, deep C10 package sleep)
+Time ----------------------------&gt;
+</code></pre>
+<h3 id="eliminating-periodic-polling">Eliminating Periodic Polling</h3>
+<ol>
+<li><strong>File and State Watching</strong>:
+<ul>
+<li>Replace shell loops with Linux kernel <code>inotify</code> or <code>fanotify</code>.</li>
+<li>For hardware events (charger plug/unplug, headphone jack), subscribe to kernel <code>netlink</code> sockets emitting <code>uevents</code> or D-Bus signals from <code>systemd-logind</code> and <code>UPower</code>.</li>
+</ul>
+</li>
+<li><strong>Audio and Media Synchronization</strong>:
+<ul>
+<li>Never query playback status with <code>playerctl</code> in a loop.</li>
+<li>Listen to D-Bus <code>org.freedesktop.DBus.Properties.PropertiesChanged</code> broadcasts emitted by MPRIS-compliant media players.</li>
+</ul>
+</li>
+<li><strong>Tickless Kernel (<code>CONFIG_NO_HZ_IDLE</code>)</strong>:
+<ul>
+<li>Eliminates periodic hardware timer interrupts on idle CPU cores, allowing cores to sleep uninterrupted until an actual task is scheduled.</li>
+</ul>
+</li>
+</ol>
+<h2 id="power-policy-strategies-compared">Power Policy Strategies compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Strategy</th>
+<th style="text-align:left">Performance Profile</th>
+<th style="text-align:left">Idle Power Impact</th>
+<th style="text-align:left">Recommended Target</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Race-to-Sleep + Balanced EPP</strong></td>
+<td style="text-align:left">Maximum interactive responsiveness</td>
+<td style="text-align:left">Optimal (Rapid <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mn>10</mn></mrow><annotation encoding="application/x-tex">C10</annotation></semantics></math></span> entry)</td>
+<td style="text-align:left">High-performance laptops and workstations</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Frequency Capping</strong></td>
+<td style="text-align:left">Sluggish, high frame-drop rate</td>
+<td style="text-align:left">Poor (Trapped in <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mn>0</mn></mrow><annotation encoding="application/x-tex">C0</annotation></semantics></math></span>)</td>
+<td style="text-align:left">Anti-pattern; avoid on modern CPUs</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>ASPM <code>powersupersave</code></strong></td>
+<td style="text-align:left">Negligible PCIe bus wake latency</td>
+<td style="text-align:left">Drastic idle power reduction</td>
+<td style="text-align:left">All battery-powered laptops</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Event-Driven IPC (D-Bus/Sockets)</strong></td>
+<td style="text-align:left">Sub-millisecond reaction time</td>
+<td style="text-align:left">Maximum package sleep</td>
+<td style="text-align:left">Essential desktop daemons and UI shells</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Periodic Shell Polling</strong></td>
+<td style="text-align:left">Delayed, high latency</td>
+<td style="text-align:left">Severe battery drain</td>
+<td style="text-align:left">Legacy scripts; strictly prohibited in hot paths</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-thunderbolt-usb4-d3cold-blocker">The Thunderbolt/USB4 D3cold Blocker</h3>
+<ul>
+<li><strong>Symptom</strong>: Laptop battery drains rapidly in suspend or idle; <code>powertop</code> indicates Package C-states never drop below <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">C2</annotation></semantics></math></span> or <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mn>3</mn></mrow><annotation encoding="application/x-tex">C3</annotation></semantics></math></span>.</li>
+<li><strong>Cause</strong>: An enabled external Thunderbolt/USB4 controller fails to transition into runtime power-management suspend (<code>D3cold</code>). Because the PCIe switch remains energized, the CPU uncore power rails cannot collapse.</li>
+<li><strong>Fix</strong>: Verify runtime PM status in sysfs:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">cat</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /sys/bus/pci/devices/.../power/runtime_status</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"> # Must report "suspended"</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h3 id="audio-headphone-jack-polling">Audio Headphone Jack Polling</h3>
+<ul>
+<li><strong>Symptom</strong>: System experiences 50–100 wakes per second while completely idle.</li>
+<li><strong>Cause</strong>: Certain legacy ALSA audio codecs continuously poll the physical headphone jack impedance to detect insertion instead of relying on hardware interrupt lines.</li>
+<li><strong>Fix</strong>: Configure audio power-saving timeout:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">echo</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> ></span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /sys/module/snd_hda_intel/parameters/power_save</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/linux/linux-foundations/" class="wikilink">Linux foundations</a></li>
+<li><a href="/docs/nix/linux/ipc-and-event-systems/" class="wikilink">IPC and event systems</a></li>
+<li><a href="/docs/nix/linux/d-bus/" class="wikilink">D-Bus</a></li>
+<li><a href="/docs/nix/linux/memory-management/" class="wikilink">Memory management</a></li>
+<li><a href="/docs/nix/desktop/wayland-architecture/" class="wikilink">Wayland architecture</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/boot-init-and-systemd/">Boot, init and systemd</a><p>The path from firmware to a running system, and how systemd builds the service graph.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/dynamic-linking-and-the-stat-storm/">Dynamic linking and the stat storm</a><p>Why a store-based system makes the dynamic linker slow, and how RUNPATH changes library lookup.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/packaging/elf-binaries-and-patchelf/">ELF binaries and patchelf</a><p>How ELF binaries find their linker and libraries, and how patchelf makes foreign binaries run on NixOS.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/desktop/linux-graphics-stack-drm-and-kms/">Linux graphics stack, DRM and KMS</a><p>How the kernel's DRM and KMS subsystems separate rendering from scanout and talk to the display.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/boot-init-and-systemd/">Boot, init and systemd</a><p>The path from firmware to a running system, and how systemd builds the service graph.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/d-bus/">D-Bus</a><p>The message bus that connects system daemons, compositors and desktop applications on Linux.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/ipc-and-event-systems/">IPC and event systems</a><p>The kernel mechanisms processes use to exchange data and wait for events, from pipes to epoll.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/linux-foundations/">Linux foundations</a><p>What a Linux distribution is made of, with the distribution-specific conventions stripped away.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/desktop/linux-graphics-stack-drm-and-kms/">Linux graphics stack, DRM and KMS</a><p>How the kernel's DRM and KMS subsystems separate rendering from scanout and talk to the display.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/memory-management/">Memory management</a><p>How the kernel and MMU virtualise memory, with paging, page faults and the page cache.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/desktop/pipewire-internals/">PipeWire internals</a><p>How PipeWire routes audio as a graph, with low latency and zero-copy buffers.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/nixos-desktop/power-and-battery-tuning/">Power and Battery Tuning</a><p>Why capping the CPU on battery made the laptop slower and hungrier, and how race-to-sleep fixed it.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/desktop/wayland-architecture/">Wayland architecture</a><p>Wayland is a protocol, not a server. This explains how compositors, clients and the kernel fit together.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#hardware-power-states-acpi-c-states-and-p-states">Hardware Power States: ACPI, C-States, and P-States</a></li><li class="l3"><a href="#cpu-c-states-idle-states">CPU C-States (Idle States)</a></li><li class="l3"><a href="#cpu-p-states-and-energy-performance-preference-epp">CPU P-States and Energy Performance Preference (EPP)</a></li><li class="l2"><a href="#pcie-active-state-power-management-aspm">PCIe Active State Power Management (ASPM)</a></li><li class="l3"><a href="#aspm-link-states">ASPM Link States</a></li><li class="l3"><a href="#linux-aspm-policy-configuration">Linux ASPM Policy Configuration</a></li><li class="l2"><a href="#the-physics-of-race-to-sleep-race-to-idle">The Physics of Race-to-Sleep (Race-to-Idle)</a></li><li class="l3"><a href="#the-invariant">The Invariant</a></li><li class="l2"><a href="#event-driven-vs-polling-architecture">Event-Driven vs. Polling Architecture</a></li><li class="l3"><a href="#eliminating-periodic-polling">Eliminating Periodic Polling</a></li><li class="l2"><a href="#power-policy-strategies-compared">Power Policy Strategies compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-thunderbolt-usb4-d3cold-blocker">The Thunderbolt/USB4 D3cold Blocker</a></li><li class="l3"><a href="#audio-headphone-jack-polling">Audio Headphone Jack Polling</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

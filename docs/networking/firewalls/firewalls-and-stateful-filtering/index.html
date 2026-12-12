@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Firewalls and stateful filtering · garden</title>
+<meta name="description" content="How stateful firewalls track connections, and what actually decides whether a service is exposed.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/firewalls/firewalls-and-stateful-filtering/">
+<meta property="og:title" content="Firewalls and stateful filtering">
+<meta property="og:description" content="How stateful firewalls track connections, and what actually decides whether a service is exposed.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/firewalls/firewalls-and-stateful-filtering/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><a href="/docs/networking/firewalls/">Firewalls and exposure</a><i>/</i><span>Firewalls and stateful filtering</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>7 min read</span></div><h1>Firewalls and stateful filtering</h1><p class="lede">How stateful firewalls track connections, and what actually decides whether a service is exposed.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/networking/">networking</a><a href="/tags/cybersecurity/">cybersecurity</a><a href="/tags/firewalls/">firewalls</a><a href="/tags/stateful/">stateful</a><a href="/tags/stateless/">stateless</a><a href="/tags/conntrack/">conntrack</a><a href="/tags/exposure-theory/">exposure-theory</a><a href="/tags/nftables/">nftables</a></span></div></header>
+<div class="prose"><p>A firewall is a network security control point that monitors and regulates traffic traversing security boundaries based on state and policy. Modern firewalls reject naive stateless header filtering in favor of <strong>Stateful Packet Inspection (SPI)</strong>, which correlates packets against dynamic connection tracking engines. Understanding the <strong>Reachability Axioms</strong> of service exposure is critical for both defending infrastructure and securely deploying network services.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many beginners assume a firewall is an impenetrable digital wall with binary &quot;open&quot; or &quot;closed&quot; holes, and that having a firewall enabled makes any application running on the machine automatically secure.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>The IPv6 Exposure Shock</strong>: An organization deploys IPv6 on their corporate network. In IPv4, internal workstations sat behind NAT, which accidentally shielded them from unsolicited external inbound probes. Under IPv6, every workstation received a globally routable public IPv6 address. Because the network administrator forgot to configure an IPv6 stateful firewall policy, external attackers probed internal Windows SMB ports (<code>445</code>) and compromised workstations directly from the public Internet.</li>
+<li><strong>The Default-Allow Egress Trap</strong>: An organization enforces strict ingress rules (only allowing ports 80 and 443), but configures a <strong>Default-Allow Egress Policy</strong> (allowing all outbound connections). A developer accidentally runs a malicious npm package containing a reverse shell. The backdoor establishes an outbound encrypted connection to an external Command-and-Control (C2) server over port 4444. Because egress traffic was unrestricted, the firewall permitted the compromise without logging an alert.</li>
+<li><strong>Stateless Inbound Rule Collisions</strong>: An administrator uses basic stateless firewall rules, attempting to allow internal users to browse the web by adding: <code>ALLOW INBOUND TCP FROM ANY PORT 80 TO ANY</code>. Because stateless filtering does not track TCP connection state, external attackers easily bypass the firewall by transmitting malicious packets with a forged source port of <code>80</code>.</li>
+</ol>
+<h2 id="the-5-reachability-axioms-of-service-exposure">The 5 Reachability Axioms of Service Exposure</h2>
+<p>For an application service running on Host A to be reachable by Host B across a network, <strong>all five conditions must be satisfied simultaneously</strong>. If any single condition is false, the service is unreachable.</p>
+<pre class="code"><code>                    The 5 Reachability Axioms
+┌─────────────────────────────────────────────────────────────────┐
+│ 1. Process Execution : Is the application binary running?       │
+│                        (Daemon active in kernel process table)  │
+├─────────────────────────────────────────────────────────────────┤
+│ 2. Socket Binding    : Is the socket bound to a reachable IP?   │
+│                        (Bound to 0.0.0.0 or LAN IP; NOT 127.0.1)│
+├─────────────────────────────────────────────────────────────────┤
+│ 3. Host OS Firewall  : Does the local packet filter permit it?  │
+│                        (nftables / iptables / pf INGRESS ACCEPT)│
+├─────────────────────────────────────────────────────────────────┤
+│ 4. Network Firewall  : Do intermediate firewalls permit it?     │
+│                        (Router ACL / AWS Security Group ACCEPT) │
+├─────────────────────────────────────────────────────────────────┤
+│ 5. Routing &amp; NAT     : Does a valid route and NAT mapping exist?│
+│                        (L3 routing valid; Inbound DNAT if WAN)  │
+└─────────────────────────────────────────────────────────────────┘
+</code></pre>
+<h3 id="diagnostic-triage-table">Diagnostic Triage Table:</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Condition Failed</th>
+<th style="text-align:left">Observed Symptom on Client</th>
+<th style="text-align:left">Underlying Cause</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Axiom 1 Fails</strong> (Daemon dead)</td>
+<td style="text-align:left"><code>Connection refused</code> (TCP RST)</td>
+<td style="text-align:left">Target host is online, but no process is listening on the port.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Axiom 2 Fails</strong> (Bound to <code>127.0.0.1</code>)</td>
+<td style="text-align:left"><code>Connection refused</code> (TCP RST)</td>
+<td style="text-align:left">Process is listening, but only accepts local loopback traffic.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Axiom 3 Fails</strong> (Host firewall drops)</td>
+<td style="text-align:left"><code>Connection timed out</code> (Silent Drop)</td>
+<td style="text-align:left">Local Linux <code>nftables</code> or Windows Defender drops the SYN packet.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Axiom 4 Fails</strong> (Network firewall)</td>
+<td style="text-align:left"><code>Connection timed out</code></td>
+<td style="text-align:left">Router ACL or cloud Security Group drops the packet.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Axiom 5 Fails</strong> (No route / Bad NAT)</td>
+<td style="text-align:left"><code>No route to host</code> (ICMP Unreachable)</td>
+<td style="text-align:left">Missing default route, or router has no inbound DNAT port mapping.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="firewall-architectures-stateful-vs-stateless">Firewall Architectures: Stateful vs. Stateless</h2>
+<pre class="code"><code>Stateless Filtering (Naive Header Inspection)
+  Packet Inbound ──&gt; [ Inspects IP &amp; Port in isolation ] ──&gt; Action: ACCEPT or DROP
+                     (Zero memory of previous packets)
+
+Stateful Packet Inspection (SPI / Conntrack)
+  Packet Inbound ──&gt; [ Consults Kernel Connection Tracking Table ]
+                            │
+              ┌─────────────┴─────────────┐
+              v                           v
+      Matches Active Session       Unsolicited New Packet
+      (ct_state = ESTABLISHED)     (ct_state = NEW)
+              │                           │
+              v                           v
+      Instantly ACCEPTED          Evaluated against Security Policy
+      (Zero CPU evaluation)       (Default: DROP unless explicitly permitted)
+</code></pre>
+<h3 id="the-4-connection-states-ct-state">The 4 Connection States (<code>ct_state</code>):</h3>
+<ol>
+<li><strong><code>NEW</code></strong>: A packet that initiates a brand-new connection (e.g. an initial TCP SYN segment with no existing session in memory).</li>
+<li><strong><code>ESTABLISHED</code></strong>: A packet that belongs to an active, established two-way connection where the handshake was previously verified and accepted.</li>
+<li><strong><code>RELATED</code></strong>: A packet that initiates a new connection but is associated with an existing session (e.g. an ICMP &quot;Fragmentation Needed&quot; error packet, or an FTP data transfer channel).</li>
+<li><strong><code>INVALID</code></strong>: A packet that cannot be identified, lacks valid sequence numbers, or violates stateful protocol rules (e.g. a TCP segment arriving with both SYN and FIN flags set, known as a Christmas tree packet). <strong>Always dropped.</strong></li>
+</ol>
+<h3 id="the-default-deny-security-invariant">The Default-Deny Security Invariant:</h3>
+<p>A secure firewall must always operate under a <strong>Default-Deny Posture</strong>:</p>
+<ul>
+<li>Ingress Policy: <code>DROP</code></li>
+<li>Egress Policy: <code>DROP</code> (or strictly restricted)</li>
+<li><strong>Rule Construction</strong>: Explicitly permit only what is strictly necessary; everything else falls off the end of the rule chain and is silently discarded.</li>
+</ul>
+<h2 id="host-based-vs-network-based-firewalls">Host-Based vs. Network-Based Firewalls</h2>
+<pre class="code"><code>                                  [ Public Internet ]
+                                           │
+                                           v
+                        ┌─────────────────────────────────────┐
+                        │ Network Firewall (Edge / Hardware)  │
+                        │ - Dedicated appliance / Router      │
+                        │ - Coarse perimeter defense          │
+                        │ - Protects entire subnet            │
+                        └──────────────────┬──────────────────┘
+                                           │
+                                           v Internal LAN
+                        ┌─────────────────────────────────────┐
+                        │ Host-Based Firewall (OS / nftables) │
+                        │ - Runs in Linux / macOS / Windows   │
+                        │ - Fine-grained (process &amp; user aware│
+                        │ - Protects against LAN-internal MITM│
+                        └─────────────────────────────────────┘
+</code></pre>
+<h3 id="why-defense-in-depth-demands-both">Why Defense in Depth Demands Both:</h3>
+<ul>
+<li>A network firewall guards the perimeter, but provides <strong>zero protection against lateral movement</strong> if an attacker breaches one machine on the internal LAN.</li>
+<li>A host-based firewall treats the local LAN as hostile, protecting individual machines even if the local Wi-Fi router is compromised or running unauthenticated IoT hardware.</li>
+</ul>
+<h2 id="ipv4-vs-ipv6-firewall-philosophy">IPv4 vs. IPv6 Firewall Philosophy</h2>
+<h3 id="the-ipv4-accidental-security-illusion">The IPv4 &quot;Accidental Security&quot; Illusion:</h3>
+<p>In IPv4, residential devices sit behind NAT (PAT). Because the NAT router does not know where to deliver an unsolicited incoming packet from the Internet unless a port forward exists, NAT creates an accidental perception of inbound security.</p>
+<h3 id="the-ipv6-reality">The IPv6 Reality:</h3>
+<ul>
+<li>In IPv6, NAT is abolished. Every device receives a globally unique, Internet-routable public IPv6 address.</li>
+<li><strong>Critical Policy Requirement</strong>: An IPv6 router MUST run a stateful firewall that enforces the <strong>Stateful Ingress Block</strong>:<pre class="code"><code>Rule 1: Allow all outbound connections from LAN to WAN.
+Rule 2: Allow inbound traffic from WAN ONLY IF ct_state == ESTABLISHED, RELATED.
+Rule 3: DROP all unsolicited inbound packets (ct_state == NEW) from WAN.
+</code></pre>
+</li>
+</ul>
+<p>This restores the exact same inbound protection as IPv4 NAT without breaking end-to-end IP connectivity!</p>
+<h2 id="firewall-implementations-compared">Firewall Implementations compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Capability</th>
+<th style="text-align:left">Linux <code>nftables</code></th>
+<th style="text-align:left">AWS Security Group</th>
+<th style="text-align:left">pfSense / OPNsense</th>
+<th style="text-align:left">Windows Defender</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Deployment Level</strong></td>
+<td style="text-align:left">Host Kernel (Netfilter)</td>
+<td style="text-align:left">Cloud Hypervisor vSwitch</td>
+<td style="text-align:left">Dedicated Network Router</td>
+<td style="text-align:left">Host OS Subsystem</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>State Tracking</strong></td>
+<td style="text-align:left">Native Linux <code>conntrack</code></td>
+<td style="text-align:left">Hypervisor stateful SPI</td>
+<td style="text-align:left">FreeBSD <code>pf</code> state table</td>
+<td style="text-align:left">Windows Kernel WFP</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Process Awareness</strong></td>
+<td style="text-align:left">Yes (<code>skuid</code>, <code>cgroup</code>)</td>
+<td style="text-align:left">No (L3/L4 only)</td>
+<td style="text-align:left">No (L3/L4 only)</td>
+<td style="text-align:left"><strong>Yes (Executable paths)</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Throughput Speed</strong></td>
+<td style="text-align:left">Extremely High (Kernel)</td>
+<td style="text-align:left">Multi-Gigabit (Hardware)</td>
+<td style="text-align:left">Wire speed (Hardware NIC)</td>
+<td style="text-align:left">High</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Default Posture</strong></td>
+<td style="text-align:left">Configurable (Default-Deny)</td>
+<td style="text-align:left"><strong>Default-Deny Inbound</strong></td>
+<td style="text-align:left"><strong>Default-Deny Inbound</strong></td>
+<td style="text-align:left">Stateful Inbound Block</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="docker-bypassing-the-host-firewall">Docker Bypassing the Host Firewall</h3>
+<ul>
+<li><strong>Symptom</strong>: You configure strict firewall rules on your Ubuntu or Debian server using <code>ufw</code> or raw <code>iptables</code> to block port 8080 from the public Internet. You spin up a container via <code>docker run -p 8080:8080 my-app</code>. Port 8080 is immediately reachable by anyone on the public Internet!</li>
+<li><strong>Cause</strong>: Docker manipulates the Linux kernel <code>iptables</code> / <code>nftables</code> raw PREROUTING table directly. Inbound packets destined for a published Docker port are routed through Docker's virtual bridge (<code>DOCKER</code> chain) <strong>before</strong> standard host firewall chains (<code>INPUT</code>) are ever evaluated.</li>
+<li><strong>Fix</strong>: In production Linux hosts, bind Docker containers to localhost (<code>-p 127.0.0.1:8080:8080</code>), route through an authenticated reverse proxy, or disable Docker's iptables manipulation in <code>/etc/docker/daemon.json</code> (<code>&quot;iptables&quot;: false</code>).</li>
+</ul>
+<h3 id="connection-timeouts-on-dropped-vs-rejected-traffic">Connection Timeouts on Dropped vs. Rejected Traffic</h3>
+<ul>
+<li><strong><code>DROP</code> (Silent Discard)</strong>: The firewall discards the packet with zero response. Senders must wait for TCP retransmission timeouts (typically 30–120 seconds).
+<ul>
+<li><em>Advantage</em>: Slows down automated port scanners and reveals zero information to attackers.</li>
+</ul>
+</li>
+<li><strong><code>REJECT</code> (Active Denial)</strong>: The firewall drops the packet and immediately returns an active rejection (TCP <code>RST</code> segment or ICMP <code>Port Unreachable</code>).
+<ul>
+<li><em>Advantage</em>: Applications on legitimate internal networks fail fast without hanging.</li>
+</ul>
+</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><a href="/docs/networking/foundations/protocol-stacks-and-the-osi-model/" class="wikilink">Protocol stacks and the OSI model</a></li>
+<li><a href="/docs/networking/transport/sockets-and-ports/" class="wikilink">Sockets and ports</a></li>
+<li><a href="/docs/networking/firewalls/port-forwarding-reverse-proxies-and-tunnels/" class="wikilink">Port forwarding, reverse proxies and tunnels</a></li>
+<li><a href="/docs/networking/threats/threat-modeling-and-reconnaissance/" class="wikilink">Threat modeling and reconnaissance</a></li>
+<li><a href="/docs/networking/administration/declarative-networking-on-nixos/" class="wikilink">Declarative networking on NixOS</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/ip-privacy-geolocation-and-ddos/">IP privacy, geolocation and DDoS</a><p>What a public IP address does and does not reveal, and how denial-of-service attacks work.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/routing/nat-pat-and-cgnat/">NAT, PAT and CGNAT</a><p>How address translation lets many devices share one public address, and why it makes peer-to-peer connections hard.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/netfilter-iptables-and-nftables/">Netfilter, iptables and nftables</a><p>How the kernel hooks, tables and chains filter, route and rewrite packets.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/networking-glossary-and-reference/">Networking glossary and reference</a><p>Terms, standard ports, reserved address ranges, command cheat sheets and troubleshooting trees in one place.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/troubleshooting/common-networking-myths/">Common networking myths</a><p>Popular beliefs about networking that are wrong, and what is true instead.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/troubleshooting/hands-on-labs-1-to-8/">Hands-on labs 1 to 8</a><p>Eight practical exercises, from inspecting a local socket to capturing packets with tcpdump, with every command.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/routing/nat-pat-and-cgnat/">NAT, PAT and CGNAT</a><p>How address translation lets many devices share one public address, and why it makes peer-to-peer connections hard.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/network-attacks-and-defenses/">Network attacks and defenses</a><p>Common attack types against networks and hosts, and the controls that stop them.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/foundations/network-hardware-and-vlans/">Network hardware and VLANs</a><p>The five devices inside a home router, how switches work, and how VLANs separate traffic.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/networking-glossary-and-reference/">Networking glossary and reference</a><p>Terms, standard ports, reserved address ranges, command cheat sheets and troubleshooting trees in one place.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/firewalls/port-forwarding-reverse-proxies-and-tunnels/">Port forwarding, reverse proxies and tunnels</a><p>Three ways to expose a service beyond your LAN, and the risks and failure modes of each.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/routing/routing-gateways-and-mtu/">Routing, gateways and MTU</a><p>How routers pick paths, what a default gateway does, and how path MTU discovery works and fails.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/transport/sockets-and-ports/">Sockets and ports</a><p>What a port really is, how the kernel delivers packets to the right process, and why binding to an interface matters.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/troubleshooting/systematic-network-troubleshooting/">Systematic network troubleshooting</a><p>A layer-by-layer method for finding why connectivity or latency fails, instead of restarting things at random.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/transport/tcp/">TCP</a><p>The handshake, sequence numbers, flow control and congestion control that make TCP a reliable byte stream.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/threat-modeling-and-reconnaissance/">Threat modeling and reconnaissance</a><p>How to map an attack surface and think about threats the way an attacker would.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#the-5-reachability-axioms-of-service-exposure">The 5 Reachability Axioms of Service Exposure</a></li><li class="l3"><a href="#diagnostic-triage-table">Diagnostic Triage Table:</a></li><li class="l2"><a href="#firewall-architectures-stateful-vs-stateless">Firewall Architectures: Stateful vs. Stateless</a></li><li class="l3"><a href="#the-4-connection-states-ct-state">The 4 Connection States (ct_state):</a></li><li class="l3"><a href="#the-default-deny-security-invariant">The Default-Deny Security Invariant:</a></li><li class="l2"><a href="#host-based-vs-network-based-firewalls">Host-Based vs. Network-Based Firewalls</a></li><li class="l3"><a href="#why-defense-in-depth-demands-both">Why Defense in Depth Demands Both:</a></li><li class="l2"><a href="#ipv4-vs-ipv6-firewall-philosophy">IPv4 vs. IPv6 Firewall Philosophy</a></li><li class="l3"><a href="#the-ipv4-accidental-security-illusion">The IPv4 &quot;Accidental Security&quot; Illusion:</a></li><li class="l3"><a href="#the-ipv6-reality">The IPv6 Reality:</a></li><li class="l2"><a href="#firewall-implementations-compared">Firewall Implementations compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#docker-bypassing-the-host-firewall">Docker Bypassing the Host Firewall</a></li><li class="l3"><a href="#connection-timeouts-on-dropped-vs-rejected-traffic">Connection Timeouts on Dropped vs. Rejected Traffic</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

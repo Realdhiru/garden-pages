@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memory management · garden</title>
+<meta name="description" content="How the kernel and MMU virtualise memory, with paging, page faults and the page cache.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/linux/memory-management/">
+<meta property="og:title" content="Memory management">
+<meta property="og:description" content="How the kernel and MMU virtualise memory, with paging, page faults and the page cache.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/linux/memory-management/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/linux/">Linux foundations</a><i>/</i><span>Memory management</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>8 min read</span></div><h1>Memory management</h1><p class="lede">How the kernel and MMU virtualise memory, with paging, page faults and the page cache.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/linux/">linux</a><a href="/tags/memory/">memory</a><a href="/tags/virtual-memory/">virtual-memory</a><a href="/tags/mmu/">mmu</a><a href="/tags/paging/">paging</a><a href="/tags/oom/">oom</a><a href="/tags/cgroups/">cgroups</a></span></div></header>
+<div class="prose"><p>In modern 64-bit Linux systems, no application process directly addresses physical RAM chips. The kernel, backed by the CPU's hardware Memory Management Unit (MMU), virtualizes memory to enforce hardware isolation, enable demand-paged execution, multiplex physical RAM with storage devices, and transparently cache filesystem blocks.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many engineers assume that calling <code>malloc(1024 * 1024 * 1024)</code> immediately allocates 1 GiB of physical DRAM chips, that <code>free()</code> instantly surrenders those blocks back to the operating system, and that running out of RAM causes immediate application allocation failures.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>Misinterpreting RSS vs VSZ</strong>: Monitoring Virtual Memory Size (VSZ) instead of Resident Set Size (RSS) or Proportional Set Size (PSS). Allocating memory via <code>mmap()</code> or reserving virtual address ranges costs almost zero physical memory until bytes are written.</li>
+<li><strong>Ignoring Optimistic Memory Overcommit</strong>: By default (<code>/proc/sys/vm/overcommit_memory = 0</code>), Linux grants virtual allocations exceeding physical RAM under the heuristic that processes never touch 100% of requested memory. When multiple processes simultaneously touch their allocated pages, physical RAM and swap exhaust, triggering the Linux OOM Killer to asynchronously terminate processes rather than returning <code>NULL</code> from <code>malloc()</code>.</li>
+<li><strong>Misattributing High Memory Usage (The Page Cache)</strong>: Panicking when <code>free -m</code> reports 95% memory utilization. Linux treats unused RAM as wasted RAM, dynamically assigning unallocated physical pages to cache disk reads (Page Cache). If processes demand memory, the kernel evicts clean cache pages in sub-microsecond time.</li>
+</ol>
+<h2 id="virtual-address-space-layout-x86-64">Virtual Address Space Layout (x86_64)</h2>
+<p>Under canonical 48-bit 4-level paging (PML4), a process address space spans 256 TiB of user space and 256 TiB of kernel space, separated by a non-canonical address hole:</p>
+<pre class="code"><code>+------------------------------------------------------------------------+ 0xFFFFFFFFFFFFFFFF
+| Kernel Space (256 TiB)                                                 |
+| Direct physical mapping, vmalloc, kernel modules, kernel stacks        |
++------------------------------------------------------------------------+ 0xFFFF800000000000
+| Non-Canonical Address Hole (Addresses must not exist here)            |
++------------------------------------------------------------------------+ 0x00007FFFFFFFFFFF
+| User Space (256 TiB)                                                   |
+|   |-&gt; User Stack (grows downward)                                      |
+|   |-&gt; [Memory Mapping Segment: mmap(), Shared Libraries (.so), DSOs]   |
+|   |                                                                    |
+|   |-&gt; Heap (grows upward via brk() / sbrk())                           |
+|   |-&gt; BSS Segment (uninitialized global/static variables, zero-filled) |
+|   |-&gt; Data Segment (initialized global/static variables)               |
+|   +-&gt; Text Segment (executable binary instructions, read-only)         |
++------------------------------------------------------------------------+ 0x0000000000000000
+</code></pre>
+<h2 id="paging-the-mmu-and-page-faults">Paging, the MMU, and Page Faults</h2>
+<h3 id="hardware-address-translation">Hardware Address Translation</h3>
+<p>The CPU Memory Management Unit (MMU) translates a <strong>Virtual Address</strong> to a <strong>Physical Address</strong> using hierarchical multi-level Page Tables rooted at the <code>%cr3</code> control register:</p>
+<ul>
+<li><strong>PML4</strong> (Page Map Level 4) <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\rightarrow</annotation></semantics></math></span> <strong>PDPT</strong> (Page Directory Pointer Table) <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\rightarrow</annotation></semantics></math></span> <strong>PD</strong> (Page Directory) <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\rightarrow</annotation></semantics></math></span> <strong>PT</strong> (Page Table) <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\rightarrow</annotation></semantics></math></span> <strong>Physical Frame</strong>.</li>
+<li>Translation Lookaside Buffer (<strong>TLB</strong>): An on-chip CPU associative cache storing recent virtual-to-physical translations. A TLB miss forces a hardware page-table walk across system DRAM.</li>
+</ul>
+<h3 id="page-fault-lifecycle">Page Fault Lifecycle</h3>
+<p>When an instruction attempts to access a virtual address without a valid translation in the MMU page table, the CPU hardware raises an <strong>Interrupt Vector 14 (Page Fault <code>#PF</code>)</strong>:</p>
+<pre class="code"><code>Process reads/writes Virtual Address
+               |
+               v
+      MMU checks Page Table
+               |
+         +-----+-----+
+         |           |
+       Valid       Invalid (Page Fault #PF raised)
+         |           |
+       Access        v
+      Granted   Kernel do_page_fault()
+                     |
+         +-----------+-----------+
+         |                       |
+   Address in VMA?         Address NOT in VMA
+         |                       |
+   +-----+-----+                 v
+   |           |          Send SIGSEGV (Crash)
+Read/CoW     In Swap/Disk
+   |           |
+   v           v
+Minor Fault  Major Fault
+(Allocate    (Block on Disk/
+ zero-page   Swap I/O, load page,
+ in RAM)     update Page Table)
+</code></pre>
+<ol>
+<li><strong>Minor (Soft) Page Fault</strong>:
+<ul>
+<li>The page is already in physical memory (e.g., shared library loaded by another process, or first write to zero-initialized anonymous memory).</li>
+<li>The kernel updates the process page table entry and resumes execution. No disk I/O occurs (~few hundred CPU cycles).</li>
+</ul>
+</li>
+<li><strong>Major (Hard) Page Fault</strong>:
+<ul>
+<li>The required page resides on storage (swapped out or an unmapped file segment from an ELF binary).</li>
+<li>The kernel suspends the thread, schedules asynchronous disk read I/O, updates the page table upon completion, and resumes the thread. Execution latency climbs to milliseconds.</li>
+</ul>
+</li>
+<li><strong>Invalid Page Fault</strong>:
+<ul>
+<li>The virtual address does not belong to any Virtual Memory Area (<code>struct vm_area_struct</code> / VMA) of the process, or permissions are violated (writing to read-only text).</li>
+<li>The kernel emits <code>SIGSEGV</code> (Segmentation Fault) to the process.</li>
+</ul>
+</li>
+</ol>
+<h2 id="resident-set-size-rss-vsz-and-pss">Resident Set Size (RSS), VSZ, and PSS</h2>
+<p>When analyzing memory consumption with <code>ps</code>, <code>top</code>, or <code>/proc/[pid]/smaps</code>:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Metric</th>
+<th style="text-align:left">Name</th>
+<th style="text-align:left">Exact Definition</th>
+<th style="text-align:left">Operational Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>VSZ</strong></td>
+<td style="text-align:left">Virtual Size</td>
+<td style="text-align:left">Total virtual memory mapped into the process address space.</td>
+<td style="text-align:left">Includes unallocated virtual address reservations, mapped files, and shared libraries. Misleading for capacity planning.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>RSS</strong></td>
+<td style="text-align:left">Resident Set Size</td>
+<td style="text-align:left">Physical RAM frames currently mapped into the process page table.</td>
+<td style="text-align:left">Actual DRAM consumed, but double-counts shared memory (<code>libc.so</code>) mapped across multiple processes.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>PSS</strong></td>
+<td style="text-align:left">Proportional Set Size</td>
+<td style="text-align:left">Private RAM pages + (Shared RAM pages / number of sharing processes).</td>
+<td style="text-align:left">The most mathematically accurate metric for process memory accounting.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>USS</strong></td>
+<td style="text-align:left">Unique Set Size</td>
+<td style="text-align:left">Physical RAM pages mapped exclusively by this process.</td>
+<td style="text-align:left">Exact physical memory recovered if this process is terminated.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="the-linux-page-cache-writeback-and-swap">The Linux Page Cache, Writeback, and Swap</h2>
+<h3 id="the-page-cache-architecture">The Page Cache Architecture</h3>
+<p>The Page Cache intercepts all VFS file read and write operations:</p>
+<ul>
+<li><strong>Read Path</strong>: The kernel checks if the requested file block resides in the Page Cache (<code>struct address_space</code>). If present (cache hit), data copies to userspace without disk access. If absent (cache miss), a major page fault reads blocks from disk into the Page Cache.</li>
+<li><strong>Write Path &amp; Dirty Pages</strong>: Writes modify Page Cache pages in RAM and flag them as <strong>dirty</strong>. The <code>write()</code> system call returns immediately. Background kernel flusher threads (<code>kworker/flush</code>) asynchronously flush dirty pages to storage according to sysctl thresholds:
+<ul>
+<li><code>/proc/sys/vm/dirty_background_ratio</code>: Percentage of RAM dirty pages at which background flushing begins (default: ~10%).</li>
+<li><code>/proc/sys/vm/dirty_ratio</code>: Percentage of RAM dirty pages at which calling processes block on synchronous disk writes (default: ~20%).</li>
+</ul>
+</li>
+</ul>
+<h3 id="swap-mechanics-and-swappiness">Swap Mechanics and <code>swappiness</code></h3>
+<p>Swap extends physical RAM by paging inactive anonymous memory pages to designated swap partitions, swapfiles, or compressed RAM disks (<code>zram</code>).</p>
+<ul>
+<li><code>/proc/sys/vm/swappiness</code> (range 0–200): Ratio balancing anonymous memory reclamation against Page Cache eviction:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Ratio</mtext><mo>=</mo><mfrac><mtext>Cost of file I/O</mtext><mtext>Cost of swap I/O</mtext></mfrac></mrow><annotation encoding="application/x-tex">\text{Ratio} = \frac{\text{Cost of file I/O}}{\text{Cost of swap I/O}}</annotation></semantics></math></span>$
+<ul>
+<li>At <code>swappiness = 100</code>, the kernel treats anonymous memory and page cache equally.</li>
+<li>At <code>swappiness = 10</code>, the kernel strongly prioritizes evicting page cache blocks before writing dirty anonymous pages to swap.</li>
+<li>At <code>swappiness = 0</code>, the kernel avoids swapping anonymous pages unless memory exhaustion is absolute.</li>
+</ul>
+</li>
+</ul>
+<h2 id="the-linux-out-of-memory-oom-killer">The Linux Out-of-Memory (OOM) Killer</h2>
+<p>When available physical RAM and swap space reach absolute exhaustion and kernel memory scanners fail to reclaim pages, the kernel triggers the <strong>OOM Killer</strong> (<code>mm/oom_kill.c</code>) to avoid a total kernel panic:</p>
+<ol>
+<li><strong>Badness Heuristic</strong>:
+<ul>
+<li>The kernel evaluates all tasks and computes an integer badness score (<code>/proc/[pid]/oom_score</code>):
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>oom_score</mtext><mo>≈</mo><mfrac><mtext>Process RSS</mtext><mtext>Total Physical RAM</mtext></mfrac><mo>×</mo><mn>1000</mn><mo>+</mo><mtext>oom_score_adj</mtext></mrow><annotation encoding="application/x-tex">\text{oom\_score} \approx \frac{\text{Process RSS}}{\text{Total Physical RAM}} \times 1000 + \text{oom\_score\_adj}</annotation></semantics></math></span>$</li>
+<li>Processes using massive physical RAM with minimal CPU time receive the highest scores.</li>
+</ul>
+</li>
+<li><strong>Adjustment Knobs</strong>:
+<ul>
+<li><code>/proc/[pid]/oom_score_adj</code> (range <code>-1000</code> to <code>+1000</code>):
+<ul>
+<li><code>-1000</code>: Completely immune to the OOM killer (e.g., <code>systemd</code>, display compositor).</li>
+<li><code>+1000</code>: First priority for immediate sacrifice (e.g., build workers, sandboxed tabs).</li>
+</ul>
+</li>
+</ul>
+</li>
+<li><strong>Execution</strong>:
+<ul>
+<li>The kernel sends <code>SIGKILL</code> (<code>9</code>) to the task with the highest badness score. This signal cannot be caught, ignored, or blocked by the target process.</li>
+</ul>
+</li>
+</ol>
+<h2 id="memory-control-groups-cgroups-v2">Memory Control Groups (Cgroups v2)</h2>
+<p>Modern resource containment relies on Cgroups v2 unified memory controllers (<code>/sys/fs/cgroup/</code>):</p>
+<ul>
+<li><code>memory.current</code>: Current physical memory usage in bytes.</li>
+<li><code>memory.high</code>: Throttling boundary. When exceeded, the kernel throttles the process's execution speed and forces aggressive page reclamation.</li>
+<li><code>memory.max</code>: Hard limit. Exceeding this boundary triggers internal cgroup page reclamation; if unsuccessful, the cgroup OOM killer terminates tasks inside the group without affecting host processes.</li>
+<li><code>memory.oom.group</code>: When set to <code>1</code>, the cgroup OOM killer terminates <strong>all</strong> processes in the cgroup simultaneously, preventing partial zombie state in multi-process applications.</li>
+</ul>
+<h2 id="memory-backing-strategies-compared">Memory Backing Strategies compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Strategy</th>
+<th style="text-align:left">Performance Characteristic</th>
+<th style="text-align:left">CPU Overhead</th>
+<th style="text-align:left">Use Case &amp; Operational Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Standard 4KB Paging</strong></td>
+<td style="text-align:left">High flexibility, fine granularity</td>
+<td style="text-align:left">Baseline TLB miss overhead</td>
+<td style="text-align:left">Default for general desktop and server workloads.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Hugepages (2MB / 1GB)</strong></td>
+<td style="text-align:left">Drastically reduces TLB misses</td>
+<td style="text-align:left">Zero kernel defragmentation</td>
+<td style="text-align:left">Databases, virtualization (KVM), high-throughput computing.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Transparent Hugepages (THP)</strong></td>
+<td style="text-align:left">Opportunistically collapses 4KB pages</td>
+<td style="text-align:left">Can cause latency spikes during compaction</td>
+<td style="text-align:left">Good for memory-bound batch compute; disable on low-latency DBs.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>zram Swap</strong></td>
+<td style="text-align:left">Fast in-RAM compression (zstd/lzo-rle)</td>
+<td style="text-align:left">Moderate CPU cycles for compression</td>
+<td style="text-align:left">Laptops and memory-constrained systems; eliminates disk I/O thrashing.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Disk/NVMe Swap</strong></td>
+<td style="text-align:left">High capacity, bounded by bus speed</td>
+<td style="text-align:left">Negligible CPU, high I/O latency</td>
+<td style="text-align:left">Hibernation (suspend-to-disk) and large batch burst overflow.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-memory-overcommit-panic">The Memory Overcommit Panic</h3>
+<ul>
+<li><strong>Symptom</strong>: <code>redis-server</code> or compilation tools fail during <code>fork()</code> with <code>ENOMEM</code>, despite <code>free -m</code> indicating plenty of free physical RAM.</li>
+<li><strong>Cause</strong>: When a process calls <code>fork()</code>, the kernel marks all pages Copy-on-Write (CoW). If <code>/proc/sys/vm/overcommit_memory = 2</code> (strict non-overcommit), the kernel verifies that <code>Virtual Allocations &lt;= RAM * overcommit_ratio + Swap</code>. If a 16 GiB process forks, it requests an additional 16 GiB of virtual commitment. Even though CoW writes zero initial pages, the allocation is rejected.</li>
+<li><strong>Fix</strong>: Set <code>sysctl vm.overcommit_memory=1</code> for servers hosting large forking processes.</li>
+</ul>
+<h3 id="the-swap-thrashing-death-spiral">The Swap Thrashing Death Spiral</h3>
+<ul>
+<li><strong>Symptom</strong>: System UI locks up, mouse freezes, disk activity light is permanently illuminated, and load average climbs above 50.</li>
+<li><strong>Cause</strong>: When physical RAM exhausts and swap lives on a slow disk, the kernel continuously evicts active executable text pages and swaps them back in milliseconds later during instruction execution (thrashing).</li>
+<li><strong>Fix</strong>: Deploy <code>zram</code> swap with a high priority (<code>pri=100</code>) combined with an active userspace OOM daemon (<code>systemd-oomd</code> or <code>earlyoom</code>) configured to terminate runaway tasks before disk swap thrashing freezes the kernel scheduler.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/linux/linux-foundations/" class="wikilink">Linux foundations</a></li>
+<li><a href="/docs/nix/linux/processes-threads-and-namespaces/" class="wikilink">Processes, threads and namespaces</a></li>
+<li><a href="/docs/nix/linux/power-and-event-design/" class="wikilink">Power and event design</a></li>
+<li><a href="/docs/nix/linux/boot-init-and-systemd/" class="wikilink">Boot, init and systemd</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/d-bus/">D-Bus</a><p>The message bus that connects system daemons, compositors and desktop applications on Linux.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/dynamic-linking-and-the-stat-storm/">Dynamic linking and the stat storm</a><p>Why a store-based system makes the dynamic linker slow, and how RUNPATH changes library lookup.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/packaging/elf-binaries-and-patchelf/">ELF binaries and patchelf</a><p>How ELF binaries find their linker and libraries, and how patchelf makes foreign binaries run on NixOS.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/ipc-and-event-systems/">IPC and event systems</a><p>The kernel mechanisms processes use to exchange data and wait for events, from pipes to epoll.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/linux-foundations/">Linux foundations</a><p>What a Linux distribution is made of, with the distribution-specific conventions stripped away.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/power-and-event-design/">Power and event design</a><p>CPU and PCIe power states, why racing to sleep saves energy, and why event-driven software beats polling.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/linux/processes-threads-and-namespaces/">Processes, threads and namespaces</a><p>How Linux represents tasks, schedules them and isolates them with namespaces and cgroups.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#virtual-address-space-layout-x86-64">Virtual Address Space Layout (x86_64)</a></li><li class="l2"><a href="#paging-the-mmu-and-page-faults">Paging, the MMU, and Page Faults</a></li><li class="l3"><a href="#hardware-address-translation">Hardware Address Translation</a></li><li class="l3"><a href="#page-fault-lifecycle">Page Fault Lifecycle</a></li><li class="l2"><a href="#resident-set-size-rss-vsz-and-pss">Resident Set Size (RSS), VSZ, and PSS</a></li><li class="l2"><a href="#the-linux-page-cache-writeback-and-swap">The Linux Page Cache, Writeback, and Swap</a></li><li class="l3"><a href="#the-page-cache-architecture">The Page Cache Architecture</a></li><li class="l3"><a href="#swap-mechanics-and-swappiness">Swap Mechanics and swappiness</a></li><li class="l2"><a href="#the-linux-out-of-memory-oom-killer">The Linux Out-of-Memory (OOM) Killer</a></li><li class="l2"><a href="#memory-control-groups-cgroups-v2">Memory Control Groups (Cgroups v2)</a></li><li class="l2"><a href="#memory-backing-strategies-compared">Memory Backing Strategies compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-memory-overcommit-panic">The Memory Overcommit Panic</a></li><li class="l3"><a href="#the-swap-thrashing-death-spiral">The Swap Thrashing Death Spiral</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

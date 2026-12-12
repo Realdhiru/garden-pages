@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pure-Rust Audio and STFT Pipeline · garden</title>
+<meta name="description" content="How fray decodes, resamples, transforms and mixes audio in Rust without Python, and the edge cases that broke early versions.">
+<link rel="canonical" href="https://garden.realdhiru.me/projects/fray/pure-rust-audio-and-stft-pipeline/">
+<meta property="og:title" content="Pure-Rust Audio and STFT Pipeline">
+<meta property="og:description" content="How fray decodes, resamples, transforms and mixes audio in Rust without Python, and the edge cases that broke early versions.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/projects/fray/pure-rust-audio-and-stft-pipeline/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/projects/">Projects</a><i>/</i><a href="/projects/fray/">fray</a><i>/</i><span>Pure-Rust Audio and STFT Pipeline</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Projects">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>5 min read</span></div><h1>Pure-Rust Audio and STFT Pipeline</h1><p class="lede">How fray decodes, resamples, transforms and mixes audio in Rust without Python, and the edge cases that broke early versions.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/fray/">fray</a><a href="/tags/rust/">rust</a><a href="/tags/dsp/">dsp</a><a href="/tags/audio/">audio</a><a href="/tags/symphonia/">symphonia</a><a href="/tags/rustfft/">rustfft</a><a href="/tags/rubato/">rubato</a><a href="/tags/cpal/">cpal</a></span></div></header>
+<div class="prose"><p>A Python separator (<code>demucs</code> or <code>audio-separator</code> on PyTorch) needs 3 to 6 GB of interpreter, CUDA and Torch wheels, plus <code>libsndfile</code>. The obvious Rust shortcut is to export <code>torch.stft</code> and <code>torch.istft</code> into the <code>.onnx</code> file. That fails across platforms.</p>
+<h2 id="what-goes-wrong">What goes wrong</h2>
+<ol>
+<li><strong>ONNX STFT is fragile.</strong> PyTorch complex tensors (<code>torch.complex64</code>) decompose differently across ONNX opset versions. OpenVINO, CoreML and DirectML optimizers crash on them because they lack complex FFT/DFT kernels.</li>
+<li><strong>Chunk edges click.</strong> Slicing without overlap causes audible clicks and a 6 to 8 Hz amplitude wobble at chunk boundaries. Blind edge fading also drops gain to zero at sample 0 and sample N-1.</li>
+<li><strong>Sample rate shifts pitch.</strong> Video and streaming audio often decodes at 48000 Hz. HTDemucs and BS-Roformer were trained at 44100 Hz. Feeding 48 kHz audio raw shifts formants and hurts separation, and linear interpolation adds aliasing and phase smearing.</li>
+<li><strong>The audio callback blocks.</strong> Allocating on the heap or taking a file lock inside the OS audio thread (ALSA, CoreAudio, WASAPI) causes underruns. You hear it as clicks when dragging faders.</li>
+</ol>
+<h2 id="decoding">Decoding</h2>
+<p><code>crates/core/src/audio/decode.rs</code> (<code>probe_file</code>, <code>decode_file</code>) uses <code>symphonia</code> 0.6.1 with <code>features = [&quot;all&quot;]</code>. It probes metadata into a <code>MediaProbe</code> without reading every packet: duration, channels, sample rate, codec tag, ID3/Vorbis title and artist, container class.</p>
+<ul>
+<li>Buffers are planar <code>[channels][samples]</code> <code>Vec&lt;f32&gt;</code>, normalized to <code>[-1.0, 1.0]</code>.</li>
+<li>Video containers (<code>.mp4</code>, <code>.mkv</code>, <code>.webm</code>, <code>.mov</code>, <code>.avi</code>) and codecs symphonia cannot decode, such as some WebM/Opus files, go to an external <code>ffmpeg</code> binary. fray downloads it on demand into its data dir. This avoids linking LGPL/GPL FFmpeg C libraries into the binary.</li>
+</ul>
+<h2 id="resampling">Resampling</h2>
+<p><code>InferenceEngine::separate</code> compares <code>params.sample_rate</code> with <code>target_sr</code> (44100 Hz for every current model). On a mismatch, <code>crates/core/src/dsp/resample.rs</code> (<code>resample_audio</code>) runs <code>rubato::Async&lt;f32&gt;::new_sinc</code> in blocks of 1024 frames:</p>
+<pre data-lang="rust" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">let</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> params </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> SincInterpolationParameters</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    sinc_len</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 64</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    f_cutoff</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> Some</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">0.95</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">),</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    interpolation</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> SincInterpolationType</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">::</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Cubic</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    oversampling_factor</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 128</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    window</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> WindowFunction</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">::</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">BlackmanHarris2</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">};</span></span>
+<span class="line"></span></code></pre><p>After separation, each stem is resampled back (<code>target_sr</code> to <code>params.sample_rate</code>) and truncated or padded to exactly <code>original_len</code>. That keeps stems sample-aligned with the original for A/B listening and the null test.</p>
+<h2 id="stft-and-istft">STFT and iSTFT</h2>
+<p><code>crates/core/src/dsp/mod.rs</code> implements <code>DspProcessor</code> with cached forward and inverse <code>rustfft</code> plans (<code>FftPlanner::new()</code>) and a periodic Hann window (<code>periodic_window: true</code>, matching <code>torch.hann_window(..., periodic=True)</code>).</p>
+<ol>
+<li><strong>Reflect padding.</strong> With <code>center = true</code>, each channel is reflect-padded by <code>n_fft / 2</code> on both sides (<code>reflect_pad</code>), matching <code>torch.stft(..., center=True, pad_mode=&quot;reflect&quot;)</code>.</li>
+<li><strong>Planar spectrograms.</strong> <code>ComplexSpectrogram</code> stores <code>[channels * frames * freq_bins]</code> with <code>freq_bins = n_fft / 2 + 1</code>. <code>to_planar_real_imag</code> and <code>from_planar_real_imag</code> keep tensor packing deterministic.</li>
+<li><strong>Exact normalization.</strong> <code>istft</code> divides by the accumulated squared synthesis window (<code>win_sq_norm[pos] &gt; 1e-8</code>) plus the inverse FFT scaling, so <code>istft(stft(x))</code> reproduces <code>x</code> down to the floating-point noise floor. <code>crates/core/tests/dsp_tests.rs</code> checks this.</li>
+</ol>
+<h2 id="overlap-add-with-raised-cosine-fades">Overlap-add with raised-cosine fades</h2>
+<p>In <code>InferenceEngine::separate</code> (<code>crates/core/src/engine/inference.rs</code>) chunk overlap depends on <code>QualityPreset</code>:</p>
+<ul>
+<li><code>Fast</code>: 0.25 overlap, batch 1 on low RAM</li>
+<li><code>Balanced</code>: 0.33</li>
+<li><code>Studio</code>: 0.50</li>
+</ul>
+<p>The first and last chunks keep full gain at the track edges, so sample 0 and the final sample are never zeroed. <code>separate</code> checks <code>is_first</code> and <code>is_last</code>:</p>
+<pre data-lang="rust" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">let</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> mut</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> w </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1.0</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">f32</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">if</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> !</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">is_first </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x26;&#x26;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> fade_len </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">></span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 0</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> &#x26;&#x26;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> i </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x3C;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> fade_len {</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    let</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> t </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> i </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">as</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> f32</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> /</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> fade_len </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">as</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> f32</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    w </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 0.5</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> *</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">1.0</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> -</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">std</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">::</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">f32</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">::</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">consts</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">::</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">PI</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> *</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> t)</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">cos</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">());</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">} </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">else</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> if</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> !</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">is_last </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x26;&#x26;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> fade_len </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">></span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 0</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> &#x26;&#x26;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> valid_len </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">></span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> fade_len </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x26;&#x26;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> i </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">>=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> valid_len </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">-</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> fade_len {</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    let</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> t </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (valid_len </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">-</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> -</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> i) </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">as</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> f32</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> /</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> fade_len </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">as</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> f32</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    w </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 0.5</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> *</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">1.0</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> -</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">std</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">::</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">f32</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">::</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">consts</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">::</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">PI</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> *</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> t)</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">cos</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">());</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span>
+<span class="line"></span></code></pre><p>The accumulator divides each sample by <code>norm_buffer[i]</code> when <code>norm_buffer[i] &gt; 1e-6</code>. This gives unity gain across every seam.</p>
+<h2 id="real-time-mixer">Real-time mixer</h2>
+<p><code>crates/core/src/audio/playback.rs</code> shares an <code>Arc&lt;RwLock&lt;MixerState&gt;&gt;</code> (<code>parking_lot</code>) between the UI loop and the <code>cpal</code> output stream.</p>
+<ul>
+<li>After separation, every track stays decoded in memory in <code>Vec&lt;MixerTrack&gt;</code>. Six stereo float stems of a 5-minute song take about 250 MB.</li>
+<li>In the callback, any soloed stem overrides the others. Each active stem is multiplied by <code>track.gain</code> (<code>0.0..=2.0</code>), and tracks are summed with soft saturation and master gain. The callback writes instantaneous peaks (<code>current_peak</code>, <code>master_peak</code>) for the 50 ms VU meters.</li>
+<li><code>render_custom_mix</code> applies the same mute, solo and gain math offline, so the exported <code>custom_mix</code> file needs no <code>ffmpeg</code>.</li>
+</ul>
+<p>Encoders in <code>crates/core/src/audio/encode.rs</code>:</p>
+<ul>
+<li><code>OutputFormat::Flac</code>: <code>flacenc</code> 0.5, pure Rust, 24-bit lossless</li>
+<li><code>OutputFormat::Wav24</code> and <code>Wav32Float</code>: <code>hound</code> 3.5</li>
+<li><code>OutputFormat::Mp3_320</code>: <code>mp3lame-encoder</code> 0.3.0, a static LAME binding at 320 kbps CBR (LGPL)</li>
+</ul>
+<h3 id="audit-file">Audit file</h3>
+<p><code>crates/core/src/dsp/analysis.rs</code> (<code>compute_audio_stats</code>) writes <code>_fray_audit.json</code>. It records:</p>
+<ul>
+<li>the null test: <code>sum(stems) - original</code> in dB (<code>residual_null_db</code>)</li>
+<li>EBU R128 loudness (<code>integrated_lufs</code>)</li>
+<li>clipping flags (<code>|s| &gt;= 0.9999</code>)</li>
+<li>SHA-256 hashes of the models used</li>
+</ul>
+<h2 id="design-choices">Design choices</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Component</th>
+<th style="text-align:left">Chosen</th>
+<th style="text-align:left">Rejected</th>
+<th style="text-align:left">Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">STFT/iSTFT</td>
+<td style="text-align:left"><code>rustfft</code> 6.4 with a periodic Hann window</td>
+<td style="text-align:left"><code>torch.stft</code> ops inside the <code>.onnx</code></td>
+<td style="text-align:left">Avoids opset and complex64 bugs on OpenVINO, DirectML and CoreML, and keeps the graph simple</td>
+</tr>
+<tr>
+<td style="text-align:left">Resampling</td>
+<td style="text-align:left"><code>rubato</code> 5.1, 64-tap cubic Blackman-Harris2 sinc</td>
+<td style="text-align:left">Linear interpolation, or assuming 44.1 kHz</td>
+<td style="text-align:left">Keeps phase coherent and suppresses aliasing when downsampling 48 or 96 kHz</td>
+</tr>
+<tr>
+<td style="text-align:left">Decode</td>
+<td style="text-align:left"><code>symphonia</code> plus an optional <code>ffmpeg</code> binary</td>
+<td style="text-align:left"><code>ffmpeg-next</code> C bindings</td>
+<td style="text-align:left">Keeps the binary nearly static and builds on Linux, macOS and Windows without cross-compiling FFmpeg</td>
+</tr>
+<tr>
+<td style="text-align:left">FLAC</td>
+<td style="text-align:left"><code>flacenc</code> 0.5</td>
+<td style="text-align:left"><code>flac</code> CLI or C <code>libFLAC</code></td>
+<td style="text-align:left">No process spawn and a single portable binary</td>
+</tr>
+<tr>
+<td style="text-align:left">Playback</td>
+<td style="text-align:left"><code>Arc&lt;RwLock&lt;MixerState&gt;&gt;</code> over in-memory stems</td>
+<td style="text-align:left">Streaming each stem from disk</td>
+<td style="text-align:left">Six disk streams stutter on seek and solo, and 250 MB of RAM is cheap on 8 to 16 GB machines</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<ol>
+<li><strong>Trial runs skip the intro.</strong> With <code>--trial</code> (<code>params.is_trial_run</code>), slicing starts at offset <code>(len - trial_len) / 3</code> instead of sample 0. This skips silent intros so the preview contains dense vocals and drums.</li>
+<li><strong>Resampling changes the length.</strong> A round trip (48000 to 44100 to 48000) can vary the sample count by 1 to 4 frames because of filter delay flushing. <code>ch_vec.resize(original_len, 0.0)</code> prevents off-by-one panics during A/B switching and null-test subtraction.</li>
+<li><strong>Short last chunk.</strong> If the final chunk is shorter than <code>fade_len</code>, an unconditional fade-out silenced the end of the song in early prototypes. The <code>!is_last</code> guard keeps the outro untouched.</li>
+<li><strong>Mono input.</strong> Models expect two channels (<code>[1, 2, chunk_samples]</code>). When <code>audio.len() == 1</code>, channel 0 is cloned into channel 1 before chunking. Without this, ORT fails with a shape mismatch.</li>
+</ol>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/projects/fray/" class="wikilink">fray</a></li>
+<li><a href="/projects/fray/neural-models-and-onnx-runtime-engine/" class="wikilink">Neural Models and ONNX Runtime Engine</a></li>
+<li><a href="/projects/fray/mouse-first-tui-and-mixer-state-flow/" class="wikilink">Mouse-First TUI and Mixer State Flow</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/desktop/pipewire-internals/">PipeWire internals</a><p>How PipeWire routes audio as a graph, with low latency and zero-copy buffers.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/nixos-desktop/audio-and-bluetooth-problems/">Audio and Bluetooth Problems</a><p>Why audio crackled under load and why Bluetooth earbuds fell into the mono headset profile, with the fixes.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/fray/distribution-media-downloader-and-architecture-decisions/">Distribution, Media Downloader, and Architecture Decisions</a><p>How fray manages its own yt-dlp, packages for NixOS, builds on three operating systems and handles licences.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/desktop/alsa-pulseaudio-and-pipewire/">ALSA, PulseAudio and PipeWire</a><p>How 25 years of Linux audio servers fit together, what each layer does, and why PipeWire replaced PulseAudio and JACK.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/fray/distribution-media-downloader-and-architecture-decisions/">Distribution, Media Downloader, and Architecture Decisions</a><p>How fray manages its own yt-dlp, packages for NixOS, builds on three operating systems and handles licences.</p></div></li><li><span class="stage stage-seedling" title="Seedling"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M12 15c0-2-1.5-4-5-4 0 2.5 1.5 4 5 4z"/></svg></span><div><a href="/projects/fray/">fray</a><p>A single-binary Rust terminal app that splits a song into six stems and lets you mix them live, with no cloud and no Python.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/fray/mouse-first-tui-and-mixer-state-flow/">Mouse-First TUI and Mixer State Flow</a><p>How fray keeps the terminal intact on crashes, routes mouse clicks with a per-frame hit map, and stays readable on any terminal theme.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/fray/neural-models-and-onnx-runtime-engine/">Neural Models and ONNX Runtime Engine</a><p>How fray picks a model, reads its tensor contract at runtime, loads ONNX Runtime safely and chooses a hardware provider.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#decoding">Decoding</a></li><li class="l2"><a href="#resampling">Resampling</a></li><li class="l2"><a href="#stft-and-istft">STFT and iSTFT</a></li><li class="l2"><a href="#overlap-add-with-raised-cosine-fades">Overlap-add with raised-cosine fades</a></li><li class="l2"><a href="#real-time-mixer">Real-time mixer</a></li><li class="l3"><a href="#audit-file">Audit file</a></li><li class="l2"><a href="#design-choices">Design choices</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 114 63 100 60 74"/><g class="leaves"><ellipse cx="49.8" cy="123.8" rx="12" ry="5.0" transform="rotate(28 49.8 123.8)"/><ellipse cx="71.9" cy="107.1" rx="14" ry="5.9" transform="rotate(-28 71.9 107.1)"/><ellipse cx="46.4" cy="90.4" rx="16" ry="6.7" transform="rotate(28 46.4 90.4)"/><ellipse cx="70.2" cy="77.8" rx="12" ry="5.0" transform="rotate(-28 70.2 77.8)"/></g><ellipse class="bud" cx="60" cy="66" rx="6" ry="10"/></g></svg><p><b>Budding</b>Taking shape.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Networking glossary and reference · garden</title>
+<meta name="description" content="Terms, standard ports, reserved address ranges, command cheat sheets and troubleshooting trees in one place.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/networking-glossary-and-reference/">
+<meta property="og:title" content="Networking glossary and reference">
+<meta property="og:description" content="Terms, standard ports, reserved address ranges, command cheat sheets and troubleshooting trees in one place.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/networking-glossary-and-reference/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><span>Networking glossary and reference</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>12 min read</span></div><h1>Networking glossary and reference</h1><p class="lede">Terms, standard ports, reserved address ranges, command cheat sheets and troubleshooting trees in one place.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/networking/">networking</a><a href="/tags/cybersecurity/">cybersecurity</a><a href="/tags/glossary/">glossary</a><a href="/tags/cheat-sheet/">cheat-sheet</a><a href="/tags/ports/">ports</a><a href="/tags/ip-ranges/">ip-ranges</a><a href="/tags/nixos/">nixos</a><a href="/tags/reference/">reference</a></span></div></header>
+<div class="prose"><p>This directory provides an authoritative, alphabetical reference for technical terms, acronyms, standard port assignments, reserved IP address spaces, CLI cheat sheets, and troubleshooting decision trees across computer networking and cybersecurity.</p>
+<h2 id="frequently-confused-concepts-matrix">Frequently Confused Concepts Matrix</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Concept A</th>
+<th style="text-align:left">Concept B</th>
+<th style="text-align:left">Fundamental Distinction</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>NAT (Network Address Translation)</strong></td>
+<td style="text-align:left"><strong>Firewall</strong></td>
+<td style="text-align:left">NAT rewrites IP headers to multiplex multiple private hosts onto one public IP. A firewall filters packets based on state and policy. NAT provides accidental obscurity, but is <strong>not</strong> a security barrier.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>MAC Address (Layer 2)</strong></td>
+<td style="text-align:left"><strong>IP Address (Layer 3)</strong></td>
+<td style="text-align:left">MAC addresses are hop-to-hop physical hardware identifiers used inside a local broadcast domain. IP addresses are end-to-end logical addresses used for internet routing across hops.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>TCP (Transmission Control Protocol)</strong></td>
+<td style="text-align:left"><strong>UDP (User Datagram Protocol)</strong></td>
+<td style="text-align:left">TCP provides an in-order, reliable byte stream via connection handshakes and acknowledgments. UDP provides connectionless, lightweight datagrams without retransmission or ordering.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Port Forwarding</strong></td>
+<td style="text-align:left"><strong>Virtual Private Network (VPN)</strong></td>
+<td style="text-align:left">Port forwarding exposes a single internal service directly to the public Internet. A VPN extends an encrypted network perimeter, requiring authentication before any service is accessible.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Authentication</strong></td>
+<td style="text-align:left"><strong>Authorization</strong></td>
+<td style="text-align:left">Authentication verifies <em>identity</em> (&quot;Who are you?&quot;). Authorization verifies <em>permissions</em> (&quot;What are you allowed to access?&quot;).</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Symmetric Encryption</strong></td>
+<td style="text-align:left"><strong>Asymmetric Encryption</strong></td>
+<td style="text-align:left">Symmetric uses the identical shared secret key for encryption and decryption (fast). Asymmetric uses a mathematically linked public/private keypair (secure key exchange).</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Bandwidth</strong></td>
+<td style="text-align:left"><strong>Throughput</strong></td>
+<td style="text-align:left">Bandwidth is the theoretical maximum capacity of a transmission medium. Throughput is the actual rate of successful data delivery achieved after protocol overhead and contention.</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>0.0.0.0 (Wildcard Bind)</strong></td>
+<td style="text-align:left"><strong>127.0.0.1 (Loopback)</strong></td>
+<td style="text-align:left">Binding to <code>127.0.0.1</code> restricts socket access strictly to processes on the local machine. Binding to <code>0.0.0.0</code> instructs the kernel to accept connections on <strong>all</strong> active network interfaces.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="standard-tcp-and-udp-port-registry">Standard TCP and UDP Port Registry</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Port Number</th>
+<th style="text-align:left">Protocol</th>
+<th style="text-align:left">Service / Daemon</th>
+<th style="text-align:left">Functional Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>20, 21</strong></td>
+<td style="text-align:left">TCP</td>
+<td style="text-align:left">FTP (Data / Control)</td>
+<td style="text-align:left">Legacy unencrypted File Transfer Protocol</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>22</strong></td>
+<td style="text-align:left">TCP</td>
+<td style="text-align:left">SSH (Secure Shell)</td>
+<td style="text-align:left">Encrypted remote console, SFTP, and port tunneling</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>23</strong></td>
+<td style="text-align:left">TCP</td>
+<td style="text-align:left">Telnet</td>
+<td style="text-align:left">Obsolete unencrypted terminal emulation</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>25</strong></td>
+<td style="text-align:left">TCP</td>
+<td style="text-align:left">SMTP</td>
+<td style="text-align:left">Simple Mail Transfer Protocol (MTA-to-MTA mail routing)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>53</strong></td>
+<td style="text-align:left">TCP / UDP</td>
+<td style="text-align:left">DNS</td>
+<td style="text-align:left">Domain Name System (UDP for queries &lt;512 bytes; TCP for zone transfers and large responses)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>67, 68</strong></td>
+<td style="text-align:left">UDP</td>
+<td style="text-align:left">DHCP (Server / Client)</td>
+<td style="text-align:left">Dynamic Host Configuration Protocol</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>69</strong></td>
+<td style="text-align:left">UDP</td>
+<td style="text-align:left">TFTP</td>
+<td style="text-align:left">Trivial File Transfer Protocol (used in PXE network booting)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>80</strong></td>
+<td style="text-align:left">TCP</td>
+<td style="text-align:left">HTTP</td>
+<td style="text-align:left">Hypertext Transfer Protocol (Cleartext Web)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>110</strong></td>
+<td style="text-align:left">TCP</td>
+<td style="text-align:left">POP3</td>
+<td style="text-align:left">Post Office Protocol v3 (Legacy mail retrieval)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>123</strong></td>
+<td style="text-align:left">UDP</td>
+<td style="text-align:left">NTP</td>
+<td style="text-align:left">Network Time Protocol (Clock synchronization)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>143</strong></td>
+<td style="text-align:left">TCP</td>
+<td style="text-align:left">IMAP</td>
+<td style="text-align:left">Internet Message Access Protocol (Mail synchronization)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>161, 162</strong></td>
+<td style="text-align:left">UDP</td>
+<td style="text-align:left">SNMP</td>
+<td style="text-align:left">Simple Network Management Protocol</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>443</strong></td>
+<td style="text-align:left">TCP / UDP</td>
+<td style="text-align:left">HTTPS / HTTP/3</td>
+<td style="text-align:left">Transport Layer Security for Web (TCP = TLS; UDP = QUIC)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>546, 547</strong></td>
+<td style="text-align:left">UDP</td>
+<td style="text-align:left">DHCPv6 (Client / Server)</td>
+<td style="text-align:left">IPv6 dynamic configuration</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>587</strong></td>
+<td style="text-align:left">TCP</td>
+<td style="text-align:left">SMTP Submission</td>
+<td style="text-align:left">Authenticated mail submission with STARTTLS</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>993</strong></td>
+<td style="text-align:left">TCP</td>
+<td style="text-align:left">IMAPS</td>
+<td style="text-align:left">IMAP over implicit TLS</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>995</strong></td>
+<td style="text-align:left">TCP</td>
+<td style="text-align:left">POP3S</td>
+<td style="text-align:left">POP3 over implicit TLS</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>3306</strong></td>
+<td style="text-align:left">TCP</td>
+<td style="text-align:left">MySQL / MariaDB</td>
+<td style="text-align:left">Relational database client connections</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>3389</strong></td>
+<td style="text-align:left">TCP / UDP</td>
+<td style="text-align:left">RDP</td>
+<td style="text-align:left">Microsoft Remote Desktop Protocol</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>51820</strong></td>
+<td style="text-align:left">UDP</td>
+<td style="text-align:left">WireGuard</td>
+<td style="text-align:left">Default WireGuard VPN tunnel listening socket</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>5432</strong></td>
+<td style="text-align:left">TCP</td>
+<td style="text-align:left">PostgreSQL</td>
+<td style="text-align:left">Relational database client connections</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>6379</strong></td>
+<td style="text-align:left">TCP</td>
+<td style="text-align:left">Redis</td>
+<td style="text-align:left">In-memory key-value cache</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>8080, 8000</strong></td>
+<td style="text-align:left">TCP</td>
+<td style="text-align:left">HTTP Alt / Dev</td>
+<td style="text-align:left">Development web servers and application proxies</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>3000</strong></td>
+<td style="text-align:left">TCP</td>
+<td style="text-align:left">Node / React Dev</td>
+<td style="text-align:left">Common development frontend server port</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="standard-and-reserved-ip-address-spaces">Standard and Reserved IP Address Spaces</h2>
+<h3 id="ipv4-reserved-address-ranges-rfc-6890-iana">IPv4 Reserved Address Ranges (RFC 6890 / IANA)</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Address Block</th>
+<th style="text-align:left">Prefix Length</th>
+<th style="text-align:left">RFC Reference</th>
+<th style="text-align:left">Scope and Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong><code>0.0.0.0/8</code></strong></td>
+<td style="text-align:left">/8</td>
+<td style="text-align:left">RFC 1122</td>
+<td style="text-align:left">&quot;This host on this network&quot; (Source-only during DHCP)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>10.0.0.0/8</code></strong></td>
+<td style="text-align:left">/8</td>
+<td style="text-align:left">RFC 1918</td>
+<td style="text-align:left">Private-Use Local Area Networks (16,777,216 hosts)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>100.64.0.0/10</code></strong></td>
+<td style="text-align:left">/10</td>
+<td style="text-align:left">RFC 6598</td>
+<td style="text-align:left">Shared Address Space / Carrier-Grade NAT (CGNAT)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>127.0.0.0/8</code></strong></td>
+<td style="text-align:left">/8</td>
+<td style="text-align:left">RFC 1122</td>
+<td style="text-align:left">Host Loopback (<code>127.0.0.1</code> is canonical localhost)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>169.254.0.0/16</code></strong></td>
+<td style="text-align:left">/16</td>
+<td style="text-align:left">RFC 3927</td>
+<td style="text-align:left">Link-Local (Automatic Private IP Addressing - APIPA)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>172.16.0.0/12</code></strong></td>
+<td style="text-align:left">/12</td>
+<td style="text-align:left">RFC 1918</td>
+<td style="text-align:left">Private-Use Local Area Networks (<code>172.16.0.0</code> - <code>172.31.255.255</code>)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>192.0.2.0/24</code></strong></td>
+<td style="text-align:left">/24</td>
+<td style="text-align:left">RFC 5737</td>
+<td style="text-align:left">Documentation and Examples (TEST-NET-1)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>192.168.0.0/16</code></strong></td>
+<td style="text-align:left">/16</td>
+<td style="text-align:left">RFC 1918</td>
+<td style="text-align:left">Private-Use Local Area Networks (Canonical Home SOHO)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>198.51.100.0/24</code></strong></td>
+<td style="text-align:left">/24</td>
+<td style="text-align:left">RFC 5737</td>
+<td style="text-align:left">Documentation and Examples (TEST-NET-2)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>203.0.113.0/24</code></strong></td>
+<td style="text-align:left">/24</td>
+<td style="text-align:left">RFC 5737</td>
+<td style="text-align:left">Documentation and Examples (TEST-NET-3)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>224.0.0.0/4</code></strong></td>
+<td style="text-align:left">/4</td>
+<td style="text-align:left">RFC 5771</td>
+<td style="text-align:left">Multicast Address Space (<code>224.0.0.0</code> - <code>239.255.255.255</code>)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>240.0.0.0/4</code></strong></td>
+<td style="text-align:left">/4</td>
+<td style="text-align:left">RFC 1112</td>
+<td style="text-align:left">Reserved for Future Use (Experimental)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>255.255.255.255/32</code></strong></td>
+<td style="text-align:left">/32</td>
+<td style="text-align:left">RFC 919</td>
+<td style="text-align:left">Limited Broadcast (Local subnet physical broadcast)</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="ipv6-reserved-address-ranges-rfc-4291-rfc-4193">IPv6 Reserved Address Ranges (RFC 4291 / RFC 4193)</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Address Block</th>
+<th style="text-align:left">Scope</th>
+<th style="text-align:left">Functional Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong><code>::/128</code></strong></td>
+<td style="text-align:left">Node</td>
+<td style="text-align:left">Unspecified source address (analogous to IPv4 <code>0.0.0.0</code>)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>::1/128</code></strong></td>
+<td style="text-align:left">Node</td>
+<td style="text-align:left">Loopback address (analogous to IPv4 <code>127.0.0.1</code>)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>fe80::/10</code></strong></td>
+<td style="text-align:left">Link-Local</td>
+<td style="text-align:left">Unicast link-local communication (auto-configured via EUI-64/Random)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>fc00::/7</code></strong></td>
+<td style="text-align:left">Unique Local (ULA)</td>
+<td style="text-align:left">Private organizational routing (analogous to RFC 1918)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>2000::/3</code></strong></td>
+<td style="text-align:left">Global Unicast (GUA)</td>
+<td style="text-align:left">Public Internet-routable unicast addresses</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>ff00::/8</code></strong></td>
+<td style="text-align:left">Multicast</td>
+<td style="text-align:left">One-to-many communication (Replaces broadcast in IPv6)</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="linux-network-administration-cli-cheat-sheet">Linux Network Administration CLI Cheat Sheet</h2>
+<h3 id="network-link-and-interface-inspection-ip-link-ip-addr">Network Link and Interface Inspection (<code>ip link</code>, <code>ip addr</code>)</h3>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 1. List all network interfaces with link status and MAC addresses</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ip</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -c</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> link</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> show</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 2. List all IP addresses (IPv4 and IPv6) assigned to interfaces</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ip</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -c</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -br</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> addr</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> show</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 3. Bring an interface up or down</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ip</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> link</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> set</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> dev</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> eth0</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> up</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ip</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> link</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> set</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> dev</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> eth0</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> down</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 4. Assign a temporary secondary IP address to an interface</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ip</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> addr</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> add</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> 192.168.1.150/24</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> dev</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> eth0</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 5. Flush all dynamic addresses from an interface</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ip</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> addr</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> flush</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> dev</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> eth0</span></span>
+<span class="line"></span></code></pre><h3 id="routing-table-management-ip-route">Routing Table Management (<code>ip route</code>)</h3>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 1. Print the IPv4 kernel routing table with interface names and metrics</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ip</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> route</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> show</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 2. Print the IPv6 kernel routing table</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ip</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -6</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> route</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> show</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 3. Perform a routing table simulation to determine the outbound path to an IP</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ip</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> route</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> get</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 8.8.8.8</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 4. Add a static route for a remote subnet through a specific gateway</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ip</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> route</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> add</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> 10.50.0.0/16</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> via</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 192.168.1.254</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> dev</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> eth0</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 5. Change or replace the default gateway</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ip</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> route</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> replace</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> default</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> via</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 192.168.1.1</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> dev</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> eth0</span></span>
+<span class="line"></span></code></pre><h3 id="socket-and-port-inspection-ss">Socket and Port Inspection (<code>ss</code>)</h3>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 1. List all listening TCP sockets with process names and PID</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ss</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -tlpn</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 2. List all listening UDP sockets with process names</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ss</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -ulpn</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 3. Show established TCP connections with numerical addresses</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ss</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -tan</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> state</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> established</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 4. Filter sockets by destination or source port</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ss</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -tln</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> '( sport = :22 or sport = :443 )'</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 5. Show internal TCP socket buffer memory and congestion algorithm parameters</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ss</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -ti</span></span>
+<span class="line"></span></code></pre><h3 id="dns-diagnostics-dig-drill">DNS Diagnostics (<code>dig</code>, <code>drill</code>)</h3>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 1. Perform standard A record lookup using system resolver</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">dig</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> example.com</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 2. Query a specific authoritative or public nameserver directly (bypassing local cache)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">dig</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> @1.1.1.1</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> example.com</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> AAAA</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 3. Trace the full DNS hierarchy from root servers down to authoritative</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">dig</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> +trace</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> example.com</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># 4. Perform a reverse DNS lookup (PTR record)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">dig</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -x</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 8.8.8.8</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> +short</span></span>
+<span class="line"></span></code></pre><h2 id="troubleshooting-decision-tree">Troubleshooting Decision Tree</h2>
+<p>When diagnosing a connectivity failure between two hosts:</p>
+<pre class="code"><code>[Host A cannot reach Host B]
+              │
+              v
+     Can Host A resolve B's hostname?
+     ├── NO  ──&gt; Check /etc/resolv.conf, systemd-resolved, and DNS servers.
+     │           Test with raw IP: 'ping &lt;IP&gt;' or 'dig @8.8.8.8 &lt;domain&gt;'.
+     └── YES ──&gt; Continue.
+              │
+              v
+     Is Host B on the same local subnet?
+     ├── YES ──&gt; Check ARP table: 'ip neighbor show'.
+     │           If ARP is FAILED/incomplete: Check Layer 1 cable/Wi-Fi,
+     │           VLAN tagging, and switch isolation.
+     └── NO  ──&gt; Check Host A routing table: 'ip route get &lt;B_IP&gt;'.
+                 Does a valid default gateway exist?
+                 If missing: DHCP lease failure or static route misconfiguration.
+              │
+              v
+     Does ICMP Echo (ping) reach Host B?
+     ├── YES ──&gt; Layer 3 IP path is functional.
+     └── NO  ──&gt; Run 'traceroute -n &lt;B_IP&gt;' to locate dropping hop.
+                 Note: Many cloud routers block ICMP while permitting TCP.
+              │
+              v
+     Is the target application actually listening on Host B?
+     ├── NO  ──&gt; On Host B: Check service status ('systemctl status &lt;daemon&gt;').
+     │           Inspect socket: 'ss -tlpn'. Verify it binds to 0.0.0.0 or LAN IP,
+     │           NOT 127.0.0.1!
+     └── YES ──&gt; Continue.
+              │
+              v
+     Is the port permitted by the firewall?
+     ├── Check Host B OS Firewall: 'sudo nft list ruleset' / 'iptables -L -n'.
+     ├── Check intermediate firewalls (Network router, AWS Security Group).
+     └── Test socket directly: 'nc -zv &lt;B_IP&gt; &lt;Port&gt;' or 'curl -v http://&lt;B_IP&gt;:&lt;Port&gt;'.
+</code></pre>
+<h2 id="comprehensive-alphabetical-glossary">Comprehensive Alphabetical Glossary</h2>
+<ul>
+<li><strong>ARP (Address Resolution Protocol)</strong>: Layer 2 protocol (RFC 826) that maps an IP address to a physical MAC address within a single broadcast domain.</li>
+<li><strong>AS (Autonomous System)</strong>: A connected group of one or more IP prefixes run by one or more network operators with a single, clearly defined routing policy (e.g. ISP or CDN).</li>
+<li><strong>BGP (Border Gateway Protocol)</strong>: The exterior gateway routing protocol used to exchange routing and reachability information among autonomous systems on the Internet.</li>
+<li><strong>Broadcast Domain</strong>: A logical division of a computer network in which all nodes can reach each other by broadcast at the data link layer.</li>
+<li><strong>CGNAT (Carrier-Grade NAT)</strong>: Large-scale NAT employed by ISPs (RFC 6598, using <code>100.64.0.0/10</code>) to share a single public IPv4 address across hundreds of residential customers.</li>
+<li><strong>CIDR (Classless Inter-Domain Routing)</strong>: A method for allocating IP addresses and IP routing using variable-length prefix masks (<code>/24</code>, <code>/16</code>).</li>
+<li><strong>Collision Domain</strong>: A network segment where data packets can collide with one another when sent on a shared medium (eliminated by full-duplex switches).</li>
+<li><strong>Conntrack</strong>: The Linux kernel netfilter connection tracking state table, tracking the status of TCP, UDP, and ICMP sessions.</li>
+<li><strong>Decapsulation</strong>: The process by which a receiving host unpacks protocol headers sequentially from Layer 2 up to Layer 7.</li>
+<li><strong>Default Gateway</strong>: The node on a computer network that serves as the forwarding host (router) to other networks when no specific route matches the destination IP.</li>
+<li><strong>DHCP (Dynamic Host Configuration Protocol)</strong>: Client-server protocol that automatically provides an IP host with its IP address, subnet mask, default gateway, and DNS servers.</li>
+<li><strong>Diffoscope</strong>: A deep binary comparison tool used to unpack archives, inspect ELF binaries, and isolate sources of build non-determinism.</li>
+<li><strong>DMZ (Demilitarized Zone)</strong>: A physical or logical subnetwork that contains and exposes an organization's external-facing services to an untrusted network.</li>
+<li><strong>DNS (Domain Name System)</strong>: A hierarchical distributed naming system for computers, services, or other resources connected to the Internet.</li>
+<li><strong>DNSSEC</strong>: A suite of extension specifications for securing DNS by providing cryptographic authentication of DNS data.</li>
+<li><strong>DoH / DoT</strong>: DNS-over-HTTPS (RFC 8484) and DNS-over-TLS (RFC 7858), encrypting DNS lookups to prevent ISP surveillance and interception.</li>
+<li><strong>Encapsulation</strong>: The packaging of upper-layer protocol data with lower-layer headers and trailers as it moves down the protocol stack.</li>
+<li><strong>Ephemeral Port</strong>: A temporary port allocated automatically by an IP stack from a predefined range (e.g. 32768–60999 on Linux) for client-side connections.</li>
+<li><strong>Ethernet</strong>: A family of wired computer networking technologies standardized under IEEE 802.3.</li>
+<li><strong>Firewall</strong>: A network security system that monitors and controls incoming and outgoing network traffic based on predetermined security rules.</li>
+<li><strong>Flow Control</strong>: The management of data transmission rate between two nodes to prevent a fast sender from overwhelming a slow receiver (TCP sliding window).</li>
+<li><strong>ICMP (Internet Control Message Protocol)</strong>: Supporting protocol in the Internet protocol suite used by network devices to send error messages and operational information.</li>
+<li><strong>Jitter</strong>: The variation in packet arrival transit times (latency variance) across a network.</li>
+<li><strong>Link-Local Address</strong>: A network address valid only for communications within the network segment or broadcast domain the host is connected to.</li>
+<li><strong>MAC Address (Media Access Control)</strong>: A unique 48-bit identifier assigned to a network interface controller (NIC) for communications at the data link layer.</li>
+<li><strong>MTU (Maximum Transmission Unit)</strong>: The size of the largest protocol data unit that can be communicated in a single network-layer transaction (typically 1500 bytes for Ethernet).</li>
+<li><strong>NAT (Network Address Translation)</strong>: A method of remapping an IP address space into another by modifying network address information in the IP header while packets are in transit.</li>
+<li><strong>NDP (Neighbor Discovery Protocol)</strong>: IPv6 protocol (RFC 4861) operating at Layer 3 to perform address auto-configuration (SLAAC) and replace ARP.</li>
+<li><strong>Nix-Daemon</strong>: The system service responsible for managing the Nix store, performing sandboxed builds under dedicated worker accounts, and enforcing closure invariants.</li>
+<li><strong>Packet Loss</strong>: Failure of one or more transmitted packets to reach their destination, typically caused by network congestion, corrupted frames, or buffer overflows.</li>
+<li><strong>PAT (Port Address Translation / NAPT)</strong>: A variation of NAT that permits multiple devices on a LAN to be mapped to a single public IP through unique source ports.</li>
+<li><strong>PMTUD (Path MTU Discovery)</strong>: A technique for determining the maximum transmission unit size on the network path between two IP hosts to prevent IP fragmentation.</li>
+<li><strong>PDU (Protocol Data Unit)</strong>: A single unit of information transmitted among peer entities of a computer network (Frame at L2, Packet at L3, Segment at L4).</li>
+<li><strong>RCE (Remote Code Execution)</strong>: A vulnerability that permits an attacker to execute arbitrary shell commands or code on a target machine across a network.</li>
+<li><strong>Reverse Proxy</strong>: A proxy server that retrieves resources on behalf of a client from one or more back-end servers, providing load balancing, TLS termination, and caching.</li>
+<li><strong>SLAAC (Stateless Address Autoconfiguration)</strong>: A method whereby an IPv6 host configures its own address using network prefix router advertisements (RA) and EUI-64/Opaque IDs.</li>
+<li><strong>Socket</strong>: An operating system abstraction representing an endpoint for sending or receiving data across a computer network.</li>
+<li><strong>Stateful Packet Inspection (SPI)</strong>: A firewall technology that monitors the state of active connections and determines which network packets to allow through based on session context.</li>
+<li><strong>Subnet Mask</strong>: A 32-bit number that defines the range of IP addresses that can be used within a network by distinguishing the network ID from the host ID.</li>
+<li><strong>Throughput</strong>: The actual amount of data successfully transmitted over a communication channel in a given time period.</li>
+<li><strong>TLS (Transport Layer Security)</strong>: Cryptographic protocol designed to provide end-to-end communications security over a computer network.</li>
+<li><strong>TTL (Time-To-Live)</strong>: An 8-bit field in an IPv4 header (Hop Limit in IPv6) preventing packets from circulating indefinitely; in DNS, the duration a record is cached.</li>
+<li><strong>VLAN (Virtual Local Area Network)</strong>: Any broadcast domain that is partitioned and isolated in a computer network at the data link layer (IEEE 802.1Q).</li>
+<li><strong>VPN (Virtual Private Network)</strong>: An encrypted communication tunnel that connects a computer or network to another network over the Internet.</li>
+<li><strong>WireGuard</strong>: An extremely simple yet fast and modern VPN that uses state-of-the-art cryptography (Noise protocol, ChaCha20-Poly1305, Curve25519).</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><a href="/docs/networking/foundations/protocol-stacks-and-the-osi-model/" class="wikilink">Protocol stacks and the OSI model</a></li>
+<li><a href="/docs/networking/addressing/ipv4-and-ipv6-addressing/" class="wikilink">IPv4 and IPv6 addressing</a></li>
+<li><a href="/docs/networking/transport/sockets-and-ports/" class="wikilink">Sockets and ports</a></li>
+<li><a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/" class="wikilink">Firewalls and stateful filtering</a></li>
+<li><a href="/docs/networking/crypto-and-access/ssh-and-hardened-remote-access/" class="wikilink">SSH and hardened remote access</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/ip-privacy-geolocation-and-ddos/">IP privacy, geolocation and DDoS</a><p>What a public IP address does and does not reveal, and how denial-of-service attacks work.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-hierarchy-and-records/">DNS hierarchy and records</a><p>How the global DNS database is organised into zones, which servers answer for them and what each record type does.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-resolution-caching-and-security/">DNS resolution, caching and security</a><p>How a lookup is resolved step by step, where it is cached, and how DNS is attacked and protected.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/foundations/ethernet-switching-and-arp/">Ethernet, switching and ARP</a><p>How frames move inside a local network and how ARP maps IP addresses to MAC addresses.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/troubleshooting/common-networking-myths/">Common networking myths</a><p>Popular beliefs about networking that are wrong, and what is true instead.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/crypto-and-access/cryptography-tls-and-pki/">Cryptography, TLS and PKI</a><p>Symmetric and public-key cryptography, the TLS handshake and how certificates establish trust.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/administration/declarative-networking-on-nixos/">Declarative networking on NixOS</a><p>Configuring network state in NixOS, and how to avoid locking yourself out of a remote machine.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/troubleshooting/hands-on-labs-1-to-8/">Hands-on labs 1 to 8</a><p>Eight practical exercises, from inspecting a local socket to capturing packets with tcpdump, with every command.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/administration/linux-networking-with-iproute2-ss-and-nftables/">Linux networking with iproute2, ss and nftables</a><p>The modern netlink tools that replace ifconfig and netstat, and how to use them to inspect and change network state.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/crypto-and-access/ssh-and-hardened-remote-access/">SSH and hardened remote access</a><p>How SSH works, how to manage keys, and the server settings that make remote administration safe.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/troubleshooting/systematic-network-troubleshooting/">Systematic network troubleshooting</a><p>A layer-by-layer method for finding why connectivity or latency fails, instead of restarting things at random.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/crypto-and-access/vpns-wireguard-and-tailscale/">VPNs, WireGuard and Tailscale</a><p>How VPNs and encrypted meshes connect machines across untrusted networks, with WireGuard and Tailscale as examples.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/administration/web-servers-and-container-networking/">Web servers and container networking</a><p>Putting a reverse proxy and TLS in front of applications, and how containers fit into host networking.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#frequently-confused-concepts-matrix">Frequently Confused Concepts Matrix</a></li><li class="l2"><a href="#standard-tcp-and-udp-port-registry">Standard TCP and UDP Port Registry</a></li><li class="l2"><a href="#standard-and-reserved-ip-address-spaces">Standard and Reserved IP Address Spaces</a></li><li class="l3"><a href="#ipv4-reserved-address-ranges-rfc-6890-iana">IPv4 Reserved Address Ranges (RFC 6890 / IANA)</a></li><li class="l3"><a href="#ipv6-reserved-address-ranges-rfc-4291-rfc-4193">IPv6 Reserved Address Ranges (RFC 4291 / RFC 4193)</a></li><li class="l2"><a href="#linux-network-administration-cli-cheat-sheet">Linux Network Administration CLI Cheat Sheet</a></li><li class="l3"><a href="#network-link-and-interface-inspection-ip-link-ip-addr">Network Link and Interface Inspection (ip link, ip addr)</a></li><li class="l3"><a href="#routing-table-management-ip-route">Routing Table Management (ip route)</a></li><li class="l3"><a href="#socket-and-port-inspection-ss">Socket and Port Inspection (ss)</a></li><li class="l3"><a href="#dns-diagnostics-dig-drill">DNS Diagnostics (dig, drill)</a></li><li class="l2"><a href="#troubleshooting-decision-tree">Troubleshooting Decision Tree</a></li><li class="l2"><a href="#comprehensive-alphabetical-glossary">Comprehensive Alphabetical Glossary</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

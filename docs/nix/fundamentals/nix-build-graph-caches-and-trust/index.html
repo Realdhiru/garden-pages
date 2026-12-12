@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nix Build Graph, Caches, and Trust · garden</title>
+<meta name="description" content="How derivations, NAR hashes and signed binary caches fit together, and what you are trusting when you add a cache.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/fundamentals/nix-build-graph-caches-and-trust/">
+<meta property="og:title" content="Nix Build Graph, Caches, and Trust">
+<meta property="og:description" content="How derivations, NAR hashes and signed binary caches fit together, and what you are trusting when you add a cache.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/fundamentals/nix-build-graph-caches-and-trust/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/fundamentals/">Nix fundamentals</a><i>/</i><span>Nix Build Graph, Caches, and Trust</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>4 min read</span></div><h1>Nix Build Graph, Caches, and Trust</h1><p class="lede">How derivations, NAR hashes and signed binary caches fit together, and what you are trusting when you add a cache.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/nix/">nix</a><a href="/tags/derivations/">derivations</a><a href="/tags/nar/">nar</a><a href="/tags/binary-cache/">binary-cache</a><a href="/tags/trust/">trust</a></span></div></header>
+<div class="prose"><p>Nix separates the description of a build from the act of building it. The build graph is a directed acyclic graph of serialized derivation files (<code>.drv</code>) and NAR archive hashes, backed by binary caches that serve prebuilt results.</p>
+<h2 id="why-a-plain-download-is-not-enough">Why a plain download is not enough</h2>
+<p>Many people think of a package manager as a tool that downloads a tarball, unpacks it and runs a post-install script. That hides three problems.</p>
+<ol>
+<li><strong>You do not know how the binary was made.</strong> Nothing tells you the compiler flags, the source revision or the patch layers.</li>
+<li><strong>Impure caches.</strong> <code>ccache</code> and Docker layers carry host state, timestamps and file ordering into the output, so builds are not reproducible.</li>
+<li><strong>Untrusted caches.</strong> Adding a third-party <code>substituter</code> to <code>nix.conf</code> without thinking means whoever holds that cache's signing key can put any executable, with root-level reach, into your store.</li>
+</ol>
+<h2 id="a-derivation-file">A derivation file</h2>
+<p>When Nix evaluates <code>stdenv.mkDerivation { ... }</code> it compiles nothing. It writes the build specification as an ATerm text file with a <code>.drv</code> extension in <code>/nix/store/</code>:</p>
+<pre class="code"><code>Derive(
+  /* 1. outputs: names and expected store paths */
+  [(&quot;out&quot;, &quot;/nix/store/8f3d1a6s9e2w4...-neovim-0.10.0&quot;, &quot;&quot;, &quot;&quot;)],
+
+  /* 2. input derivations: upstream .drv dependencies */
+  [(&quot;/nix/store/5h8j8x9v6k8q8...-glibc-2.39.drv&quot;, [&quot;out&quot;]),
+   (&quot;/nix/store/3m7k9p1x4r8z2...-libuv-1.48.0.drv&quot;, [&quot;out&quot;])],
+
+  /* 3. input sources: files and tarballs */
+  [&quot;/nix/store/1a2b3c4d5e6f7...-source.tar.gz&quot;],
+
+  /* 4. platform */
+  &quot;x86_64-linux&quot;,
+
+  /* 5. builder and arguments */
+  &quot;/nix/store/9k2m4p7w1x0r3...-bash-5.2/bin/bash&quot;,
+  [&quot;-e&quot;, &quot;/nix/store/4c7h9j1k2l3m4...-default-builder.sh&quot;],
+
+  /* 6. environment passed to the sandbox */
+  [(&quot;buildInputs&quot;, &quot;/nix/store/...-libuv-1.48.0&quot;),
+   (&quot;name&quot;, &quot;neovim-0.10.0&quot;),
+   (&quot;out&quot;, &quot;/nix/store/8f3d1a6s9e2w4...-neovim-0.10.0&quot;),
+   (&quot;pname&quot;, &quot;neovim&quot;),
+   (&quot;src&quot;, &quot;/nix/store/1a2b3c4d5e6f7...-source.tar.gz&quot;),
+   (&quot;system&quot;, &quot;x86_64-linux&quot;),
+   (&quot;version&quot;, &quot;0.10.0&quot;)]
+)
+</code></pre>
+<p><code>nix derivation show /nix/store/...-package.drv</code> prints the builder command, environment and dependencies as JSON.</p>
+<h2 id="nar-and-narhash">NAR and narHash</h2>
+<p><code>tar</code> and <code>zip</code> are not deterministic. They record creation times, user IDs and whatever file order the filesystem returns. Nix uses its own format, the Nix archive (NAR):</p>
+<ul>
+<li><strong>Canonical order.</strong> Directory trees become a byte stream with entries sorted lexicographically.</li>
+<li><strong>No timestamps.</strong> Every timestamp is set to Unix epoch 0 (<code>1970-01-01 00:00:00 UTC</code>).</li>
+<li><strong>Two permission states.</strong> Files are either executable and read-only (<code>0555</code>) or non-executable and read-only (<code>0444</code>).</li>
+<li><strong><code>narHash</code>.</strong> The SHA-256 of that stream. Two builds with the same file structure give the same NAR hash.</li>
+</ul>
+<h2 id="binary-caches-and-signatures">Binary caches and signatures</h2>
+<p>A binary cache (a substituter) serves prebuilt NAR archives over HTTP or S3.</p>
+<pre class="code"><code>Nix wants /nix/store/8f3d1a...-neovim
+   │
+   ▼
+asks the substituter: https://cache.nixos.org/8f3d1a...narinfo
+   │
+   ▼
+receives a .narinfo file:
+  StorePath: /nix/store/8f3d1a...-neovim
+  URL: nar/1a2b3c4d...nar.xz
+  Compression: xz
+  NarHash: sha256:0x8f7e6d5c...
+  NarSize: 45892012
+  References: 5h8j8x...-glibc 3m7k9p...-libuv
+  Sig: cache.nixos.org-1:G6eR8...   (Ed25519)
+   │
+   ▼
+Nix checks the signature against trusted-public-keys
+   ├─ valid:   download, un-NAR into /nix/store/
+   └─ invalid or untrusted: refuse, then build locally
+</code></pre>
+<h3 id="three-things-you-trust">Three things you trust</h3>
+<ol>
+<li><strong>The source.</strong> Do you trust the upstream commit and its author?</li>
+<li><strong>The recipe.</strong> Do you trust the <code>.nix</code> derivation not to inject malicious compiler flags?</li>
+<li><strong>The cache.</strong> Do you trust whoever runs the binary cache? A key in <code>trusted-public-keys</code> lets that cache supply a substitute for any derivation hash it says it built.</li>
+</ol>
+<h2 id="inspection-commands">Inspection commands</h2>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># closure size and all transitive dependencies</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">nix</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> path-info</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -r</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -s</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -h</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /run/current-system</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># why does A depend on B?</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">nix</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> why-depends</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /run/current-system</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> nixpkgs#gcc</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># diff two system closures</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">nix</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> store</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> diff-closures</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /nix/var/nix/profiles/system-42-link</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /nix/var/nix/profiles/system-43-link</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># is a path in the upstream cache? (nothing is built)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">nix</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> path-info</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --store</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> https://cache.nixos.org</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /nix/store/8f3d1a...-package</span></span>
+<span class="line"></span></code></pre><h2 id="phases-compared">Phases compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Phase</th>
+<th style="text-align:left">Tool</th>
+<th style="text-align:left">Input</th>
+<th style="text-align:left">Output</th>
+<th style="text-align:left">Network</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">Evaluation</td>
+<td style="text-align:left"><code>nix-instantiate</code></td>
+<td style="text-align:left"><code>.nix</code> expressions</td>
+<td style="text-align:left">In-memory AST</td>
+<td style="text-align:left">Not allowed in flakes</td>
+</tr>
+<tr>
+<td style="text-align:left">Instantiation</td>
+<td style="text-align:left"><code>builtins.derivation</code></td>
+<td style="text-align:left">Evaluated attributes</td>
+<td style="text-align:left"><code>.drv</code> file in the store</td>
+<td style="text-align:left">Not allowed</td>
+</tr>
+<tr>
+<td style="text-align:left">Substitution</td>
+<td style="text-align:left">Binary cache client</td>
+<td style="text-align:left">Output hash</td>
+<td style="text-align:left"><code>.nar</code> archive</td>
+<td style="text-align:left">Read-only, trusted cache</td>
+</tr>
+<tr>
+<td style="text-align:left">Realization</td>
+<td style="text-align:left">Isolated sandbox</td>
+<td style="text-align:left"><code>.drv</code> recipe</td>
+<td style="text-align:left"><code>/nix/store/...</code> directory</td>
+<td style="text-align:left">Not allowed, except fixed-output derivations</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="hash-mismatch-on-a-fixed-output-fetch">Hash mismatch on a fixed-output fetch</h3>
+<ul>
+<li><strong>Symptom</strong>: <code>error: hash mismatch in fixed-output derivation: specified: sha256-AAAA..., got: sha256-BBBB...</code>.</li>
+<li><strong>Cause</strong>: an upstream GitHub release changed an archive, or git submodules changed.</li>
+<li><strong>Fix</strong>: do not paste the <code>got:</code> hash without looking. Read the upstream commit history and diff first, so you do not accept a tampered archive.</li>
+</ul>
+<h3 id="a-small-change-rebuilds-the-world">A small change rebuilds the world</h3>
+<ul>
+<li><strong>Symptom</strong>: you change one flag in a low-level module, run <code>nixos-rebuild</code>, and Nix starts compiling <code>glibc</code>, <code>mesa</code> and <code>webkitgtk</code> from source for 14 hours.</li>
+<li><strong>Cause</strong>: you applied an overlay or override to a root dependency such as <code>pkgs.stdenv</code> or <code>pkgs.glibc</code>. In an input-addressed graph, changing a root node changes the <code>.drv</code> hash of everything below it, which invalidates every prebuilt substitute on <code>cache.nixos.org</code>.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/fundamentals/nix-mental-model/" class="wikilink">Nix Mental Model</a></li>
+<li><a href="/docs/nix/fundamentals/nix-language-primer/" class="wikilink">Nix Language Primer</a></li>
+<li><a href="/docs/nix/fundamentals/flakes-and-inputs/" class="wikilink">Flakes and Inputs</a></li>
+<li><a href="/docs/nix/packaging/packages-and-dev-environments/" class="wikilink">Packages and dev environments</a></li>
+<li><a href="/docs/nix/operations/generations-profiles-and-garbage-collection/" class="wikilink">Generations, profiles and garbage collection</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/content-addressing-trust-and-equivalence-classes/">Content-Addressing, Trust, and Equivalence Classes</a><p>Why input-addressed stores are unsafe to share between untrusted users, what content-addressing fixes, and why it has proved hard to ship.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/packaging/packaging-applications/">Packaging applications</a><p>Ways to get a prebuilt Linux application running on NixOS: derivations, FHS environments, AppImages and wrappers.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/build-dynamism-ifd-and-incremental-compilation/">Build Dynamism, IFD, and Incremental Compilation</a><p>Nix plans the whole build before running it, which allows parallelism but rules out file-level incremental builds. Import from derivation and dynamic derivations work around that.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/other-platforms/nix-on-macos/">Nix on macOS</a><p>Running Nix on Darwin: the XNU kernel, Mach-O, the sealed APFS volume and nix-darwin.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-seedling" title="Seedling"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M12 15c0-2-1.5-4-5-4 0 2.5 1.5 4 5 4z"/></svg></span><div><a href="/docs/nix/course/nix-build-internals/4-3-the-derivation-is-just-a-recipe/">4.3 The derivation is just a recipe</a><p>A derivation describes how to produce one or more store outputs.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/content-addressing-trust-and-equivalence-classes/">Content-Addressing, Trust, and Equivalence Classes</a><p>Why input-addressed stores are unsafe to share between untrusted users, what content-addressing fixes, and why it has proved hard to ship.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/packaging/elf-binaries-and-patchelf/">ELF binaries and patchelf</a><p>How ELF binaries find their linker and libraries, and how patchelf makes foreign binaries run on NixOS.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/flakes-and-inputs/">Flakes and Inputs</a><p>Flakes give a Nix project pinned inputs, a lockfile and standard outputs. This covers the schema, flake.lock, follows and the Git rules.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/operations/generations-profiles-and-garbage-collection/">Generations, profiles and garbage collection</a><p>How Nix tracks generations and GC roots, and why garbage collection can never remove something in use.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/nix-language-primer/">Nix Language Primer</a><p>The Nix language is lazy, pure and functional. This covers its syntax, scoping, laziness and the fixpoint trick behind overlays.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/nix-mental-model/">Nix Mental Model</a><p>Nix treats a system as the output of a pure function, so builds are repeatable and old versions stay available.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/other-platforms/nix-on-macos/">Nix on macOS</a><p>Running Nix on Darwin: the XNU kernel, Mach-O, the sealed APFS volume and nix-darwin.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/other-platforms/nix-on-other-linux-distributions/">Nix on other Linux distributions</a><p>Using Nix as a package manager next to apt, dnf or pacman.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/other-platforms/nix-on-windows-and-wsl/">Nix on Windows and WSL</a><p>Why Nix needs WSL on Windows, and how to set that up.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/packaging/packages-and-dev-environments/">Packages and dev environments</a><p>How stdenv builds a package through phases in a sandbox, and how dev shells reuse the same definition.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/reference-tracking-and-closure-invariants/">Reference Tracking and Closure Invariants</a><p>Nix finds runtime dependencies by scanning outputs for store hashes. This note sets out the properties that make that safe and why a Nix store can never have dangling links.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-a-plain-download-is-not-enough">Why a plain download is not enough</a></li><li class="l2"><a href="#a-derivation-file">A derivation file</a></li><li class="l2"><a href="#nar-and-narhash">NAR and narHash</a></li><li class="l2"><a href="#binary-caches-and-signatures">Binary caches and signatures</a></li><li class="l3"><a href="#three-things-you-trust">Three things you trust</a></li><li class="l2"><a href="#inspection-commands">Inspection commands</a></li><li class="l2"><a href="#phases-compared">Phases compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#hash-mismatch-on-a-fixed-output-fetch">Hash mismatch on a fixed-output fetch</a></li><li class="l3"><a href="#a-small-change-rebuilds-the-world">A small change rebuilds the world</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 114 63 100 60 74"/><g class="leaves"><ellipse cx="49.8" cy="123.8" rx="12" ry="5.0" transform="rotate(28 49.8 123.8)"/><ellipse cx="71.9" cy="107.1" rx="14" ry="5.9" transform="rotate(-28 71.9 107.1)"/><ellipse cx="46.4" cy="90.4" rx="16" ry="6.7" transform="rotate(28 46.4 90.4)"/><ellipse cx="70.2" cy="77.8" rx="12" ry="5.0" transform="rotate(-28 70.2 77.8)"/></g><ellipse class="bud" cx="60" cy="66" rx="6" ry="10"/></g></svg><p><b>Budding</b>Taking shape.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

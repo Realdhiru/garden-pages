@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NixOS recovery and data safety · garden</title>
+<meta name="description" content="What a generation rollback restores and what it cannot, and how to plan for the rest.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/nixos/nixos-recovery-and-data-safety/">
+<meta property="og:title" content="NixOS recovery and data safety">
+<meta property="og:description" content="What a generation rollback restores and what it cannot, and how to plan for the rest.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/nixos/nixos-recovery-and-data-safety/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/nixos/">NixOS configuration</a><i>/</i><span>NixOS recovery and data safety</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>4 min read</span></div><h1>NixOS recovery and data safety</h1><p class="lede">What a generation rollback restores and what it cannot, and how to plan for the rest.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/nixos/">nixos</a><a href="/tags/recovery/">recovery</a><a href="/tags/rollback/">rollback</a><a href="/tags/bootloader/">bootloader</a><a href="/tags/nixos-enter/">nixos-enter</a><a href="/tags/emergency/">emergency</a><a href="/tags/backup/">backup</a></span></div></header>
+<div class="prose"><p>The ability to atomically roll back an entire operating system generation is one of the most powerful capabilities of NixOS. However, rollback is an operational mechanism, not magic. Effective disaster recovery requires understanding precisely which failure layer has broken and recognizing what NixOS rollback can and cannot restore.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many users treat NixOS generation rollback as an omnipotent &quot;Undo&quot; button that restores deleted files, repairs corrupt databases, and fixes broken hardware.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>Confusing Generation Rollback with Data Backup</strong>: Accidentally running <code>rm -rf ~/Projects</code> or deleting a database table in PostgreSQL, then selecting an earlier NixOS generation in the bootloader expecting the files to return. Generation rollback changes software closures and <code>/etc</code>; it touches zero files in <code>/home</code> or <code>/var/lib</code>.</li>
+<li><strong>Panic Reinstalling Over Broken Bootloaders</strong>: Reinstalling the entire operating system when a system fails to boot after an update, instead of selecting the prior generation in the systemd-boot menu or chrooting via <code>nixos-enter</code> to reinstall the bootloader.</li>
+<li><strong>Destructive Database Downgrades</strong>: Upgrading a database daemon (e.g. PostgreSQL 15 to 16) which automatically migrates on-disk data files. When a regression is noticed and the NixOS generation is rolled back to PostgreSQL 15, the older daemon crashes immediately because it cannot parse the upgraded database format.</li>
+</ol>
+<h2 id="the-5-layer-failure-triage-hierarchy">The 5-Layer Failure Triage Hierarchy</h2>
+<p>When a system defect occurs, locate the failure layer immediately to determine the correct recovery response:</p>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| Layer 1: Evaluation Failure (Syntax, Type, Module Collision)            |
+| -&gt; Nix code does not compile. Live running OS remains 100% untouched.   |
++-------------------------------------------------------------------------+
+                                    |
+                                    v
++-------------------------------------------------------------------------+
+| Layer 2: Build / Realization Failure (Compile error, hash mismatch)     |
+| -&gt; Derivation fails in sandbox. Zero changes made to active system.     |
++-------------------------------------------------------------------------+
+                                    |
+                                    v
++-------------------------------------------------------------------------+
+| Layer 3: Activation Failure (Service start failure, /etc lock)          |
+| -&gt; New closure built, but daemons fail to start. Running OS degraded.   |
++-------------------------------------------------------------------------+
+                                    |
+                                    v
++-------------------------------------------------------------------------+
+| Layer 4: Boot Failure (Kernel panic, initrd missing storage driver)     |
+| -&gt; OS cannot reach userspace PID 1. Recovery requires bootloader menu.  |
++-------------------------------------------------------------------------+
+                                    |
+                                    v
++-------------------------------------------------------------------------+
+| Layer 5: Data &amp; Storage Corruption (Damaged NVMe, deleted user data)    |
+| -&gt; Filesystem damage. NixOS rollback CANNOT help. Requires backups.     |
++-------------------------------------------------------------------------+
+</code></pre>
+<h2 id="systematic-recovery-runbooks-by-layer">Systematic Recovery Runbooks by Layer</h2>
+<h3 id="layer-1-and-2-evaluation-and-build-failures">Layer 1 &amp; 2: Evaluation and Build Failures</h3>
+<ul>
+<li><strong>Status</strong>: The running system is completely healthy and safe.</li>
+<li><strong>Action</strong>: Read the evaluation stack trace. Inspect recent Git diffs (<code>git diff</code>). Re-run <code>nixos-rebuild build --show-trace</code> to isolate the offending line.</li>
+</ul>
+<h3 id="layer-3-live-activation-failure">Layer 3: Live Activation Failure</h3>
+<ul>
+<li><strong>Status</strong>: System closure was built, but a daemon failed to start or <code>/etc</code> symlinks collided.</li>
+<li><strong>Action</strong>: Immediately revert the live running state to the prior working generation without rebooting:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Revert to the immediately preceding generation</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> nixos-rebuild</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> switch</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --rollback</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h3 id="layer-4-boot-failure-kernel-panic-or-emergency-shell">Layer 4: Boot Failure (Kernel Panic or Emergency Shell)</h3>
+<ul>
+<li><strong>Scenario A: Retained Prior Generation Available</strong>:
+<ol>
+<li>Power on machine and hold <code>Space</code> or <code>Esc</code> to open the <code>systemd-boot</code> / <code>GRUB</code> menu.</li>
+<li>Select <code>NixOS - Generation &lt;N-1&gt;</code> (the prior working build).</li>
+<li>The system boots into the known-good kernel and rootfs.</li>
+<li>Once logged in, fix the Git flake configuration and run <code>nixos-rebuild switch</code>.</li>
+</ol>
+</li>
+<li><strong>Scenario B: Complete Bootloader Corruption (Recovery via Live USB)</strong>:
+<ol>
+<li>Boot any standard NixOS Live USB.</li>
+<li>Mount the installed encrypted root filesystem:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">cryptsetup</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> open</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /dev/nvme0n1p2</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> cryptroot</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">mount</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /dev/mapper/cryptroot</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /mnt</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">mount</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /dev/nvme0n1p1</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /mnt/boot</span></span>
+<span class="line"></span></code></pre></li>
+<li>Enter the installed system using <code>nixos-enter</code>:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">nixos-enter</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --root</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /mnt</span></span>
+<span class="line"></span></code></pre></li>
+<li>Rebuild the bootloader and repair generations:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">NIXOS_INSTALL_BOOTLOADER</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">1</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> /run/current-system/bin/switch-to-configuration</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> boot</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">exit</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">reboot</span></span>
+<span class="line"></span></code></pre></li>
+</ol>
+</li>
+</ul>
+<h3 id="layer-5-mutable-data-corruption">Layer 5: Mutable Data Corruption</h3>
+<ul>
+<li><strong>Status</strong>: Hardware block errors or deleted application data.</li>
+<li><strong>Action</strong>: NixOS cannot recover this state. Restore from external, offsite backups (Borg, Restic, ZFS send/receive snapshots).</li>
+</ul>
+<h2 id="recovery-mechanisms-compared">Recovery Mechanisms compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Mechanism</th>
+<th style="text-align:left">Speed</th>
+<th style="text-align:left">Solves Broken Code?</th>
+<th style="text-align:left">Solves Broken Kernel?</th>
+<th style="text-align:left">Solves Deleted Files?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong><code>--rollback</code></strong></td>
+<td style="text-align:left"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">\approx 2</annotation></semantics></math></span> seconds</td>
+<td style="text-align:left"><strong>Yes</strong></td>
+<td style="text-align:left">No (requires reboot)</td>
+<td style="text-align:left">No</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Bootloader Menu</strong></td>
+<td style="text-align:left"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>15</mn></mrow><annotation encoding="application/x-tex">\approx 15</annotation></semantics></math></span> seconds</td>
+<td style="text-align:left"><strong>Yes</strong></td>
+<td style="text-align:left"><strong>Yes</strong></td>
+<td style="text-align:left">No</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>nixos-enter</code></strong></td>
+<td style="text-align:left"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>3</mn></mrow><annotation encoding="application/x-tex">\approx 3</annotation></semantics></math></span> minutes</td>
+<td style="text-align:left"><strong>Yes</strong></td>
+<td style="text-align:left"><strong>Yes</strong> (Repairs EFI)</td>
+<td style="text-align:left">No</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Btrfs/ZFS Snapshot</strong></td>
+<td style="text-align:left">Sub-second</td>
+<td style="text-align:left">No</td>
+<td style="text-align:left">No</td>
+<td style="text-align:left"><strong>Yes</strong> (Local storage)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Offsite Backup</strong></td>
+<td style="text-align:left">Hours</td>
+<td style="text-align:left">No</td>
+<td style="text-align:left">No</td>
+<td style="text-align:left"><strong>Yes</strong> (Disaster recovery)</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="deleting-rollback-targets-via-premature-gc">Deleting Rollback Targets via Premature GC</h3>
+<ul>
+<li><strong>Symptom</strong>: A new kernel boots successfully today, so the administrator runs <code>nix-collect-garbage -d</code>. Tomorrow, you plug into an external Thunderbolt dock, and the new kernel panics. You reboot, but the bootloader shows only Generation 1; all prior generations were destroyed.</li>
+<li><strong>Rule</strong>: Never delete prior generations immediately after a build. Maintain at least 3 known-good bootable generations for a minimum of 14 days before pruning.</li>
+</ul>
+<h3 id="testing-kernel-and-hardware-quirks-in-virtual-machines">Testing Kernel &amp; Hardware Quirks in Virtual Machines</h3>
+<ul>
+<li><strong>Symptom</strong>: A developer tests a new power management or display driver configuration inside a QEMU/KVM virtual machine; it boots perfectly. They deploy to physical hardware, and the OLED display remains black.</li>
+<li><strong>Cause</strong>: Virtual machines emulate generic standard hardware (VirtIO, VESA, generic ACPI). VMs cannot test physical silicon quirks (Intel Iris Xe ring buffers, OLED brightness controllers, Realtek audio codecs, PCIe ASPM link power states).</li>
+<li><strong>Rule</strong>: Always perform real hardware smoke testing for kernel, display, and power configurations.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/nixos/nixos-modules/" class="wikilink">NixOS modules</a></li>
+<li><a href="/docs/nix/nixos/nixos-activation/" class="wikilink">NixOS activation</a></li>
+<li><a href="/docs/nix/nixos/host-services-hardware-and-state/" class="wikilink">Host services, hardware and state</a></li>
+<li><a href="/docs/nix/operations/generations-profiles-and-garbage-collection/" class="wikilink">Generations, profiles and garbage collection</a></li>
+<li><a href="/docs/nix/linux/boot-init-and-systemd/" class="wikilink">Boot, init and systemd</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-seedling" title="Seedling"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M12 15c0-2-1.5-4-5-4 0 2.5 1.5 4 5 4z"/></svg></span><div><a href="/docs/gaming/runbooks/gameclean-and-prefix-hygiene/">Gameclean and Prefix Hygiene</a><p>A Windows game leaves files in five places on Linux. Deleting its folder only removes the first.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/networking-glossary-and-reference/">Networking glossary and reference</a><p>Terms, standard ports, reserved address ranges, command cheat sheets and troubleshooting trees in one place.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/gaming/wine-proton/nixos-wine-and-proton-mechanics/">NixOS Wine and Proton Mechanics</a><p>Wine and Proton runners cannot start on NixOS directly. Run them through umu-run and edit prefix registries with the wineserver stopped.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/why-nixos-over-arch-and-debian/">Why NixOS Over Arch and Debian</a><p>Why I run NixOS on my own machine, and what it costs. Not a general distro comparison.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/operations/generations-profiles-and-garbage-collection/">Generations, profiles and garbage collection</a><p>How Nix tracks generations and GC roots, and why garbage collection can never remove something in use.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/nixos/host-services-hardware-and-state/">Host services, hardware and state</a><p>Where a declarative NixOS configuration meets drivers and mutable machine state.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/nixos/nixos-activation/">NixOS activation</a><p>How switch-to-configuration turns a built system closure into the running system.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#the-5-layer-failure-triage-hierarchy">The 5-Layer Failure Triage Hierarchy</a></li><li class="l2"><a href="#systematic-recovery-runbooks-by-layer">Systematic Recovery Runbooks by Layer</a></li><li class="l3"><a href="#layer-1-and-2-evaluation-and-build-failures">Layer 1 &amp; 2: Evaluation and Build Failures</a></li><li class="l3"><a href="#layer-3-live-activation-failure">Layer 3: Live Activation Failure</a></li><li class="l3"><a href="#layer-4-boot-failure-kernel-panic-or-emergency-shell">Layer 4: Boot Failure (Kernel Panic or Emergency Shell)</a></li><li class="l3"><a href="#layer-5-mutable-data-corruption">Layer 5: Mutable Data Corruption</a></li><li class="l2"><a href="#recovery-mechanisms-compared">Recovery Mechanisms compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#deleting-rollback-targets-via-premature-gc">Deleting Rollback Targets via Premature GC</a></li><li class="l3"><a href="#testing-kernel-and-hardware-quirks-in-virtual-machines">Testing Kernel &amp; Hardware Quirks in Virtual Machines</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 114 63 100 60 74"/><g class="leaves"><ellipse cx="49.8" cy="123.8" rx="12" ry="5.0" transform="rotate(28 49.8 123.8)"/><ellipse cx="71.9" cy="107.1" rx="14" ry="5.9" transform="rotate(-28 71.9 107.1)"/><ellipse cx="46.4" cy="90.4" rx="16" ry="6.7" transform="rotate(28 46.4 90.4)"/><ellipse cx="70.2" cy="77.8" rx="12" ry="5.0" transform="rotate(-28 70.2 77.8)"/></g><ellipse class="bud" cx="60" cy="66" rx="6" ry="10"/></g></svg><p><b>Budding</b>Taking shape.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

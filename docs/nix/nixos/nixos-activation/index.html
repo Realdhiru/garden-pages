@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NixOS activation · garden</title>
+<meta name="description" content="How switch-to-configuration turns a built system closure into the running system.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/nixos/nixos-activation/">
+<meta property="og:title" content="NixOS activation">
+<meta property="og:description" content="How switch-to-configuration turns a built system closure into the running system.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/nixos/nixos-activation/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/nixos/">NixOS configuration</a><i>/</i><span>NixOS activation</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>7 min read</span></div><h1>NixOS activation</h1><p class="lede">How switch-to-configuration turns a built system closure into the running system.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/nixos/">nixos</a><a href="/tags/activation/">activation</a><a href="/tags/switch-to-configuration/">switch-to-configuration</a><a href="/tags/systemd/">systemd</a><a href="/tags/profiles/">profiles</a><a href="/tags/rollback/">rollback</a></span></div></header>
+<div class="prose"><p>Building a NixOS configuration does not alter the running operating system; it produces a single, read-only system closure directory in <code>/nix/store/</code>. The bridge between this built closure and the live operating state is the <strong><code>switch-to-configuration</code></strong> activation engine. It atomically reconciles <code>/etc</code>, restarts systemd daemons, updates the kernel bootloader, and swaps system profiles without requiring a reboot.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many engineers believe that applying a new operating system configuration requires a complete system reboot, or conversely, that NixOS immediately stops and restarts all running services simultaneously.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>The Display Manager Kill Trap</strong>: Rebuilding a desktop system and having your graphical session abruptly terminate, destroying unsaved work in open IDEs and terminals. This occurs if a display manager (e.g. GDM, SDDM, greetd) or Wayland compositor service is restarted during activation instead of deferred.</li>
+<li><strong>Confusing Build with Activation</strong>: Running <code>nixos-rebuild build</code> and wondering why the newly added CLI tool or firewall rule is not functioning. <code>build</code> realizes the store closure but performs zero activation steps.</li>
+<li><strong>Broken <code>/etc</code> Symlink Conflicts</strong>: Imperatively creating a file directly at <code>/etc/some-config.conf</code>. When NixOS later attempts to manage this file declaratively, <code>switch-to-configuration</code> detects an untracked mutable file, refuses to overwrite it, and fails the entire activation pass.</li>
+</ol>
+<h2 id="anatomy-of-a-nixos-system-closure">Anatomy of a NixOS System Closure</h2>
+<p>When <code>nixosSystem</code> evaluates, it produces a top-level store directory:</p>
+<pre class="code"><code>/nix/store/4c7h9j1k2l3m4...-nixos-system-laptop-24.11/
+├── bin/
+│   └── switch-to-configuration   # The system activation script
+├── etc/                          # Generated static /etc tree
+├── extra-dependencies            # Runtime closure hints
+├── init                          # Early stage-2 initialization binary
+├── init-interface.json           # Hardware/boot interface metadata
+├── initrd                        # Bootable initial RAM disk archive
+├── kernel                        # Linux kernel bzImage binary
+├── kernel-modules/               # Compiled kernel modules directory
+├── nixos-version                 # Distribution version string
+└── sw/                           # Combined systemPackages symlink forest
+    ├── bin/
+    ├── lib/
+    └── share/
+</code></pre>
+<h2 id="the-4-subcommands-of-switch-to-configuration">The 4 Subcommands of <code>switch-to-configuration</code></h2>
+<p>When calling <code>nixos-rebuild &lt;subcommand&gt;</code>, the command delegates to <code>switch-to-configuration</code>:</p>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| NixOS Activation Subcommands                                            |
+|                                                                         |
+| 1. dry-activate: Computes &amp; logs unit actions without touching state.   |
+| 2. boot: Updates bootloader &amp; profile link; leaves running OS untouched.|
+| 3. test: Activates running OS &amp; restarts units; skips bootloader update.|
+| 4. switch: Full activation: Updates OS, restarts units, &amp; sets boot.    |
++-------------------------------------------------------------------------+
+</code></pre>
+<h3 id="dry-activate"><code>dry-activate</code></h3>
+<p>Performs a dry run. Compares the running system against the target closure and prints exactly which systemd services would be stopped, restarted, or reloaded without modifying any files or daemons:</p>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">/nix/store/...-nixos-system/bin/switch-to-configuration</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> dry-activate</span></span>
+<span class="line"></span></code></pre><h3 id="boot"><code>boot</code></h3>
+<p>Installs the new closure as a generation in <code>/nix/var/nix/profiles/system</code> and updates the UEFI/GRUB bootloader menu. Leaves the currently running operating system completely untouched. Ideal for kernel upgrades before an intentional scheduled reboot.</p>
+<h3 id="test"><code>test</code></h3>
+<p>Immediately activates the new configuration on the live running system: updates <code>/etc</code>, updates <code>/run/current-system</code>, and restarts modified systemd services. <strong>Crucial Trait</strong>: It does <strong>not</strong> update the bootloader. If a test configuration renders the network unreachable or locks out credentials, a simple physical reboot automatically falls back to the previous known-good generation.</p>
+<h3 id="switch"><code>switch</code></h3>
+<p>The standard production workflow: executes the live activation (<code>test</code>) and permanently commits the generation to the bootloader default menu (<code>boot</code>).</p>
+<h2 id="inside-switch-to-configuration-the-reconciliation-pipeline">Inside <code>switch-to-configuration</code>: The Reconciliation Pipeline</h2>
+<p>When <code>switch-to-configuration switch</code> executes, it performs a 6-phase atomic transition:</p>
+<pre class="code"><code>Phase 1: Validate Hardware &amp; Architecture
+               |
+               v
+Phase 2: Atomic /etc Update (/etc/static symlink swap)
+               |
+               v
+Phase 3: Systemd Daemon Reload (systemctl daemon-reload)
+               |
+               v
+Phase 4: Stop Obsolete or Modified Units (systemctl stop)
+               |
+               v
+Phase 5: Update /run/current-system &amp; System Profile Links
+               |
+               v
+Phase 6: Start New &amp; Restart Modified Units (systemctl restart/start)
+</code></pre>
+<h3 id="the-atomic-etc-symlink-farm-architecture">The Atomic <code>/etc</code> Symlink Farm Architecture</h3>
+<p>NixOS does not copy files directly into <code>/etc/</code>. It uses a <strong>two-level symlink indirection</strong> to ensure atomic updates:</p>
+<pre class="code"><code>Physical Path:
+/etc/ssh/sshd_config ---&gt; /etc/static/ssh/sshd_config
+
+Static Directory Symlink:
+/etc/static ---&gt; /nix/store/4c7h9j...-nixos-system/etc
+</code></pre>
+<ul>
+<li>During activation, NixOS creates a temporary symlink pointing to the new system's <code>/etc</code> directory in <code>/nix/store/</code>.</li>
+<li>It executes an atomic <code>renameat()</code> system call to swap <code>/etc/static</code>.</li>
+<li><strong>Result</strong>: All configuration files across the entire <code>/etc/</code> tree update instantaneously in a single CPU instruction, eliminating torn reads by running daemons.</li>
+</ul>
+<h3 id="systemd-service-reconciliation-engine">Systemd Service Reconciliation Engine</h3>
+<p><code>switch-to-configuration</code> inspects <code>/etc/systemd/system/</code> in both the old and new system closures:</p>
+<ol>
+<li><strong>Units to Stop</strong>: Units present in the old system that no longer exist in the new system, or units configured with <code>systemd.services.&lt;name&gt;.stopIfChanged = true</code>.</li>
+<li><strong>Daemon Reload</strong>: Executes <code>systemctl daemon-reload</code> so systemd re-reads all newly generated unit files.</li>
+<li><strong>Units to Reload</strong>: Units whose configuration changed but support non-disruptive configuration reloading (configured with <code>systemd.services.&lt;name&gt;.reloadIfChanged = true</code>, e.g. NGINX or WireGuard).</li>
+<li><strong>Units to Restart</strong>: Units whose binaries or environments changed and require process recycling.</li>
+<li><strong>Units to Start</strong>: Newly declared services.</li>
+</ol>
+<h3 id="the-two-stage-boot-sequence">The Two-Stage Boot Sequence</h3>
+<p>NixOS divides operating system startup into two explicit stages (Dolstra et al. 2010):</p>
+<ol>
+<li><strong>Stage 1 (Initial Ramdisk <code>initrd</code>)</strong>:
+<ul>
+<li>Loaded into RAM by the UEFI bootloader (systemd-boot/GRUB) along with the kernel.</li>
+<li>Executes the <code>/init</code> shell script generated by the <code>initrd</code> derivation.</li>
+<li>Loads essential kernel hardware modules (storage drivers, NVMe, USB, filesystem drivers like ext4/Btrfs/ZFS).</li>
+<li>Checks filesystem consistency via <code>fsck</code>, mounts the root filesystem on <code>/sysroot</code> (or <code>/mnt-root</code>), and performs a <code>pivot_root</code> or <code>switch_root</code>.</li>
+</ul>
+</li>
+<li><strong>Stage 2 (In-Store OS Initialization)</strong>:
+<ul>
+<li>Passes execution control to the <code>stage2Init</code> script located inside the Nix store on the freshly mounted root filesystem (<code>/nix/store/...-nixos-system/init</code>).</li>
+<li>Initializes runtime directories (clearing ephemeral <code>/var/run</code> and <code>/tmp</code>), mounts remaining filesystems, and invokes the system activation script.</li>
+<li>Finally executes PID 1 (<code>systemd</code>), which starts all declarative system units.</li>
+</ul>
+</li>
+</ol>
+<h3 id="the-setuid-binary-security-invariant">The Setuid Binary Security Invariant</h3>
+<p>Programs requiring elevated privileges (e.g. <code>sudo</code>, <code>passwd</code>, <code>su</code>, <code>ping</code>) cannot be stored with setuid permissions directly in <code>/nix/store/</code> (Dolstra 2010 §6.5):</p>
+<ul>
+<li><strong>The Multi-User Security Hole</strong>: In a multi-user Nix installation, store files are world-readable and immutable. If a vulnerability is found in a setuid binary in <code>/nix/store/</code>, it cannot be revoked or deleted without violating store immutability. An unprivileged user could retain an active reference or link to the vulnerable binary indefinitely to achieve local root privilege escalation.</li>
+<li><strong>Unprivileged Derivation Sandboxing</strong>: Nix builds execute under unprivileged worker UIDs (<code>nixbld1..32</code>) without <code>CAP_SETUID</code>. Builders cannot set setuid bits even if instructed.</li>
+<li><strong>The Solution (<code>/run/wrappers/bin/</code>)</strong>: The system derivation builds the binaries purely. During activation, the root-owned activation script inspects <code>security.wrappers</code> and dynamically synthesizes lightweight C wrappers in <code>/run/wrappers/bin/</code> (historically <code>/var/setuid-wrappers</code>). The wrapper executes with setuid root permissions, sanitizes the execution environment, and delegates directly to the pure binary in <code>/nix/store/</code>.</li>
+</ul>
+<h3 id="hardware-specific-driver-indirection-opengl-vulkan">Hardware-Specific Driver Indirection (OpenGL / Vulkan)</h3>
+<p>Pure functional derivations cannot statically link GPU drivers:</p>
+<ul>
+<li>Compiling applications against host-specific proprietary drivers (e.g. NVIDIA <code>libGL.so</code>) destroys binary reproducibility across machines.</li>
+<li>Conversely, statically linking generic Mesa prevents hardware acceleration on dedicated GPUs.</li>
+<li><strong>The Solution (<code>/run/opengl-driver/lib</code>)</strong>: Applications are compiled purely against generic Mesa interfaces, but their <code>DT_RUNPATH</code> embeds the impure path <code>/run/opengl-driver/lib</code>. During system activation, the activation script inspects <code>hardware.graphics</code> (formerly <code>hardware.opengl</code>) and symlinks the chosen hardware driver (Mesa Intel/RADV or NVIDIA proprietary) into <code>/run/opengl-driver</code>.</li>
+</ul>
+<h3 id="zero-copy-vm-testing-via-nixos-rebuild-build-vm">Zero-Copy VM Testing via <code>nixos-rebuild build-vm</code></h3>
+<p>Testing system configurations can be performed without physical hardware reboots or disk image flashing:</p>
+<ul>
+<li><code>nixos-rebuild build-vm</code> evaluates the <code>system.build.vm</code> derivation, generating a launcher script (<code>./result/bin/run-*-vm</code>).</li>
+<li>QEMU/KVM boots the exact generated kernel and initramfs directly from the host filesystem.</li>
+<li><strong>Zero Disk Footprint</strong>: Rather than generating a 20 GiB virtual disk containing the closure, the guest VM mounts the host's <code>/nix/store/</code> read-only over 9p/virtio or CIFS. The guest operates on an ephemeral copy-on-write overlay in RAM, allowing full functional testing of daemons and desktop interfaces within seconds.</li>
+</ul>
+<h2 id="rebuild-actions-compared">Rebuild Actions compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Command Target</th>
+<th style="text-align:left">Live OS Updated?</th>
+<th style="text-align:left">Services Restarted?</th>
+<th style="text-align:left">Bootloader Default Changed?</th>
+<th style="text-align:left">Rollback On Hard Reboot?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong><code>dry-activate</code></strong></td>
+<td style="text-align:left">No</td>
+<td style="text-align:left">No</td>
+<td style="text-align:left">No</td>
+<td style="text-align:left">N/A</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>build</code></strong></td>
+<td style="text-align:left">No</td>
+<td style="text-align:left">No</td>
+<td style="text-align:left">No</td>
+<td style="text-align:left">N/A</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>boot</code></strong></td>
+<td style="text-align:left">No</td>
+<td style="text-align:left">No</td>
+<td style="text-align:left"><strong>Yes</strong></td>
+<td style="text-align:left">Reboots into new system</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>test</code></strong></td>
+<td style="text-align:left"><strong>Yes</strong></td>
+<td style="text-align:left"><strong>Yes</strong></td>
+<td style="text-align:left">No</td>
+<td style="text-align:left"><strong>Reboots into prior system</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>switch</code></strong></td>
+<td style="text-align:left"><strong>Yes</strong></td>
+<td style="text-align:left"><strong>Yes</strong></td>
+<td style="text-align:left"><strong>Yes</strong></td>
+<td style="text-align:left">Reboots into new system</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-failing-service-hangs-activation">The Failing Service Hangs Activation</h3>
+<ul>
+<li><strong>Symptom</strong>: <code>nixos-rebuild switch</code> hangs for 90 seconds and exits with: <code>warning: the following units failed: my-daemon.service</code>.</li>
+<li><strong>Cause</strong>: A newly configured systemd unit failed during <code>ExecStart</code> or crashed continuously. <code>switch-to-configuration</code> waits for the unit to report active readiness before continuing.</li>
+<li><strong>Rule</strong>: If activation fails due to a broken service, the profile link has already switched. You must either resolve the service error or roll back explicitly via <code>nixos-rebuild switch --rollback</code>.</li>
+</ul>
+<h3 id="display-server-killed-by-desktop-service-restart">Display Server Killed by Desktop Service Restart</h3>
+<ul>
+<li><strong>Symptom</strong>: Rebuilding your system abruptly terminates your Hyprland session and drops you to a TTY login.</li>
+<li><strong>Cause</strong>: A dependency of the display manager or graphical seat was modified, and <code>restartIfChanged</code> was set to <code>true</code> (the default).</li>
+<li><strong>Fix</strong>: In your desktop module, prevent disruptive service recycling during active sessions:<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">systemd</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">services</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">display-manager</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">restartIfChanged</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> false</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic">;</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/nixos/nixos-modules/" class="wikilink">NixOS modules</a></li>
+<li><a href="/docs/nix/nixos/host-services-hardware-and-state/" class="wikilink">Host services, hardware and state</a></li>
+<li><a href="/docs/nix/nixos/nixos-recovery-and-data-safety/" class="wikilink">NixOS recovery and data safety</a></li>
+<li><a href="/docs/nix/operations/generations-profiles-and-garbage-collection/" class="wikilink">Generations, profiles and garbage collection</a></li>
+<li><a href="/docs/nix/linux/boot-init-and-systemd/" class="wikilink">Boot, init and systemd</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/d-bus/">D-Bus</a><p>The message bus that connects system daemons, compositors and desktop applications on Linux.</p></div></li><li><span class="stage stage-seedling" title="Seedling"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M12 15c0-2-1.5-4-5-4 0 2.5 1.5 4 5 4z"/></svg></span><div><a href="/docs/gaming/runbooks/gameclean-and-prefix-hygiene/">Gameclean and Prefix Hygiene</a><p>A Windows game leaves files in five places on Linux. Deleting its folder only removes the first.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/networking-glossary-and-reference/">Networking glossary and reference</a><p>Terms, standard ports, reserved address ranges, command cheat sheets and troubleshooting trees in one place.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/other-platforms/nix-on-other-linux-distributions/">Nix on other Linux distributions</a><p>Using Nix as a package manager next to apt, dnf or pacman.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/operations/generations-profiles-and-garbage-collection/">Generations, profiles and garbage collection</a><p>How Nix tracks generations and GC roots, and why garbage collection can never remove something in use.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/nixos/host-services-hardware-and-state/">Host services, hardware and state</a><p>Where a declarative NixOS configuration meets drivers and mutable machine state.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/nixos/nixos-modules/">NixOS modules</a><p>How the module system merges options with types and priorities to produce one system configuration.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/nixos/nixos-recovery-and-data-safety/">NixOS recovery and data safety</a><p>What a generation rollback restores and what it cannot, and how to plan for the rest.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#anatomy-of-a-nixos-system-closure">Anatomy of a NixOS System Closure</a></li><li class="l2"><a href="#the-4-subcommands-of-switch-to-configuration">The 4 Subcommands of switch-to-configuration</a></li><li class="l3"><a href="#dry-activate">dry-activate</a></li><li class="l3"><a href="#boot">boot</a></li><li class="l3"><a href="#test">test</a></li><li class="l3"><a href="#switch">switch</a></li><li class="l2"><a href="#inside-switch-to-configuration-the-reconciliation-pipeline">Inside switch-to-configuration: The Reconciliation Pipeline</a></li><li class="l3"><a href="#the-atomic-etc-symlink-farm-architecture">The Atomic /etc Symlink Farm Architecture</a></li><li class="l3"><a href="#systemd-service-reconciliation-engine">Systemd Service Reconciliation Engine</a></li><li class="l3"><a href="#the-two-stage-boot-sequence">The Two-Stage Boot Sequence</a></li><li class="l3"><a href="#the-setuid-binary-security-invariant">The Setuid Binary Security Invariant</a></li><li class="l3"><a href="#hardware-specific-driver-indirection-opengl-vulkan">Hardware-Specific Driver Indirection (OpenGL / Vulkan)</a></li><li class="l3"><a href="#zero-copy-vm-testing-via-nixos-rebuild-build-vm">Zero-Copy VM Testing via nixos-rebuild build-vm</a></li><li class="l2"><a href="#rebuild-actions-compared">Rebuild Actions compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-failing-service-hangs-activation">The Failing Service Hangs Activation</a></li><li class="l3"><a href="#display-server-killed-by-desktop-service-restart">Display Server Killed by Desktop Service Restart</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

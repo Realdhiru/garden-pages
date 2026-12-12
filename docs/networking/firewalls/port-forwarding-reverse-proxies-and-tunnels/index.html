@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Port forwarding, reverse proxies and tunnels · garden</title>
+<meta name="description" content="Three ways to expose a service beyond your LAN, and the risks and failure modes of each.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/firewalls/port-forwarding-reverse-proxies-and-tunnels/">
+<meta property="og:title" content="Port forwarding, reverse proxies and tunnels">
+<meta property="og:description" content="Three ways to expose a service beyond your LAN, and the risks and failure modes of each.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/firewalls/port-forwarding-reverse-proxies-and-tunnels/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><a href="/docs/networking/firewalls/">Firewalls and exposure</a><i>/</i><span>Port forwarding, reverse proxies and tunnels</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>7 min read</span></div><h1>Port forwarding, reverse proxies and tunnels</h1><p class="lede">Three ways to expose a service beyond your LAN, and the risks and failure modes of each.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/networking/">networking</a><a href="/tags/port-forwarding/">port-forwarding</a><a href="/tags/dnat/">dnat</a><a href="/tags/reverse-proxy/">reverse-proxy</a><a href="/tags/nginx/">nginx</a><a href="/tags/caddy/">caddy</a><a href="/tags/ssh-tunnel/">ssh-tunnel</a><a href="/tags/cloudflare-tunnel/">cloudflare-tunnel</a><a href="/tags/hairpining/">hairpining</a></span></div></header>
+<div class="prose"><p>Exposing an application service beyond its local broadcast domain requires bridging network boundaries. While traditional <strong>Port Forwarding (Inbound DNAT)</strong> creates a direct, unmediated path from the public Internet into a local private host, modern infrastructure architectures favor <strong>Layer 7 Reverse Proxies</strong> and <strong>Encrypted Outbound Reverse Tunnels</strong> to minimize attack surfaces and maintain cryptographic access controls.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many home lab enthusiasts assume that the only way to host a website or game server from a home PC is to log into their home router and forward external port 80 to their laptop's local IP address.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>The DMZ Host Annihilation</strong>: A gamer frustrated by strict NAT settings in an online game configures their PC as the router's <strong>&quot;DMZ Host&quot;</strong>. In consumer routers, the DMZ feature forwards <strong>all 65,535 unassigned ports</strong> directly to that computer. Within 48 hours, automated Internet botnets scan and brute-force the machine's Windows SMB (<code>445</code>), RDP (<code>3389</code>), and RPC endpoints, infecting the operating system with ransomware.</li>
+<li><strong>The Raw Backend Exposure Exploit</strong>: An engineer forwards external port 3000 directly to a Node.js development server running Express. The development server lacks robust TLS termination, rate-limiting, and header sanitization. An attacker executes a slowloris connection exhaustion attack or exploits an unpatched prototype pollution vulnerability in a development middleware module, crashing the server.</li>
+<li><strong>The NAT Hairpinning Failure</strong>: An internal user creates a port forward for <code>public-ip:443 -&gt; 192.168.1.10:443</code>. When testing from their smartphone on cellular, the website loads fine. When switching the phone to home Wi-Fi and navigating to <code>https://mywebsite.com</code>, the page fails to load with <code>Connection refused</code>. The home router does not support <strong>NAT Loopback (Hairpin NAT)</strong>, failing to route packets from the internal LAN back to the internal server when addressed to the router's public IP.</li>
+</ol>
+<h2 id="inbound-port-forwarding-destination-nat-dnat">Inbound Port Forwarding (Destination NAT / DNAT)</h2>
+<p>In an IPv4 residential network, private LAN hosts cannot receive unsolicited incoming traffic because the router's <code>conntrack</code> table has no record of the session. <strong>Port Forwarding</strong> configures a static, permanent Destination NAT (DNAT) rule on the router's WAN interface:</p>
+<pre class="code"><code>External Internet Client (198.51.100.40)
+                  │
+                  v Transmits packet to Public IP: 203.0.113.5:8080
+      [ Home Router / Firewall ]
+      (Inspects incoming packet against DNAT rules)
+                  │
+                  └── DNAT Rule: WAN Port 8080 ──&gt; Forward to LAN 192.168.1.10:8080
+                  │   Rewrites Destination IP in packet header!
+                  v
+         [ Local Workstation ]
+         (192.168.1.10:8080 receives packet and processes request)
+</code></pre>
+<h3 id="why-raw-port-forwarding-is-dangerous">Why Raw Port Forwarding is Dangerous:</h3>
+<ol>
+<li><strong>Direct Exposure to Automated Global Scanners</strong>: Within 15 minutes of forwarding a public port, automated Internet scanners (Censys, Shodan, automated botnets) probe the port, fingerprint the software version, and launch dictionary brute-force attacks.</li>
+<li><strong>Zero Traffic Inspection</strong>: A consumer router forwards raw TCP packets without inspecting HTTP headers, SQL payloads, or authentication state.</li>
+</ol>
+<h2 id="layer-7-reverse-proxies-vs-layer-4-load-balancers">Layer 7 Reverse Proxies vs. Layer 4 Load Balancers</h2>
+<p>A <strong>Reverse Proxy</strong> is an intermediary service placed in front of one or more backend web applications. Instead of exposing individual application daemons directly, all incoming traffic terminates at the reverse proxy.</p>
+<pre class="code"><code>Public Internet (Ports 80 &amp; 443)
+              │
+              v
+┌────────────────────────────────────────────────────────┐
+│ Reverse Proxy (NGINX / Caddy / Traefik)                │
+│ - Terminates TLS (Automated Let's Encrypt SSL/TLS)     │
+│ - Inspects HTTP Host header (domain-based routing)     │
+│ - Rate limiting &amp; DDoS protection                      │
+│ - Request buffering, compression (Gzip/Brotli)         │
+│ - Strips malicious headers &amp; injects X-Forwarded-For   │
+└─────────────┬──────────────────────────┬───────────────┘
+              │                          │
+              v                          v
+┌───────────────────────────┐ ┌───────────────────────────┐
+│ Backend A (Nextcloud)     │ │ Backend B (Node API)      │
+│ Bound strictly to:        │ │ Bound strictly to:        │
+│ 127.0.0.1:8080            │ │ 127.0.0.1:3000            │
+└───────────────────────────┘ └───────────────────────────┘
+</code></pre>
+<h3 id="layer-4-tcp-udp-vs-layer-7-http-application-proxies">Layer 4 (TCP/UDP) vs. Layer 7 (HTTP Application) Proxies:</h3>
+<ul>
+<li><strong>Layer 4 Load Balancer (HAProxy / AWS NLB)</strong>: Forwards raw TCP/UDP streams based on IP address and port. Does not terminate TLS or read HTTP headers. Extremely high throughput (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>μ</mi><mtext>s</mtext></mrow><annotation encoding="application/x-tex">\mu\text{s}</annotation></semantics></math></span> latency), but cannot route traffic based on URL paths or domain hostnames.</li>
+<li><strong>Layer 7 Reverse Proxy (NGINX / Caddy)</strong>: Terminates the TCP connection and decrypts TLS. Reads HTTP request paths (<code>/api/v1</code>), cookies, and <code>Host</code> headers (<code>app.domain.com</code>), routing to different internal microservices over a single public port (443).</li>
+</ul>
+<h3 id="client-ip-preservation-x-forwarded-for">Client IP Preservation (<code>X-Forwarded-For</code>):</h3>
+<p>When a reverse proxy forwards a request to a backend, the backend sees the connection coming from <code>127.0.0.1</code> (the proxy's local socket). To ensure the backend knows the actual visitor's public IP (for logging, geolocation, and security bans), the reverse proxy injects standard HTTP headers:</p>
+<ul>
+<li><code>X-Forwarded-For</code>: Comma-separated list of IP addresses traversing proxies.</li>
+<li><code>X-Real-IP</code>: The immediate client IP address.</li>
+<li><code>X-Forwarded-Proto</code>: Protocol used by the client (<code>https</code>).</li>
+</ul>
+<h2 id="encrypted-outbound-reverse-tunnels">Encrypted Outbound Reverse Tunnels</h2>
+<p>In environments where inbound port forwarding is impossible (e.g. behind Carrier-Grade NAT, cellular hotspots, or locked enterprise firewalls), applications use <strong>Reverse Tunnels</strong>.</p>
+<pre class="code"><code>Home Workstation (Behind CGNAT / Strict Firewall)
+  Runs local web service: 127.0.0.1:3000
+  Executes OUTBOUND Encrypted Connection (Allowed by Firewall!)
+                 │
+                 v
+  ══════════════════════════════════════════════════════════
+  Encrypted Tunnel over Public Internet (SSH / TLS / QUIC)
+  ══════════════════════════════════════════════════════════
+                 │
+                 v
+Public VPS Server / Cloudflare Edge (Public IP: 203.0.113.1)
+  Listens on public port 443.
+  Receives public visitors and tunnels requests back down to home workstation!
+</code></pre>
+<h3 id="ssh-remote-port-forwarding-ssh-r">SSH Remote Port Forwarding (<code>ssh -R</code>)</h3>
+<p>An administrator with access to an external public Linux virtual private server (VPS) can forward traffic back into their private workstation without router port forwarding:</p>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># On the private local machine:</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ssh</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -N</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -R</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> 8080:localhost:3000</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> user@my-public-vps.com</span></span>
+<span class="line"></span></code></pre><ul>
+<li>Remote visitors accessing <code>http://my-public-vps.com:8080</code> are tunneled through the outbound SSH session and delivered to <code>localhost:3000</code> on the home laptop.</li>
+</ul>
+<h3 id="cloudflare-tunnels-cloudflared-and-tailscale-funnel">Cloudflare Tunnels (<code>cloudflared</code>) and Tailscale Funnel</h3>
+<ul>
+<li><strong>Cloudflare Tunnels</strong>: A local daemon (<code>cloudflared</code>) establishes four outbound QUIC connections to the nearest Cloudflare Anycast data centers. Incoming web traffic hits Cloudflare's global edge (with DDoS mitigation, WAF, and SSL), and is forwarded down the tunnel to your local service.</li>
+<li><strong>Zero Port Forwarding</strong>: The home router requires <strong>zero open inbound ports</strong>, and CGNAT is bypassed completely.</li>
+</ul>
+<h2 id="exposure-mechanisms-compared">Exposure Mechanisms compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Mechanism</th>
+<th style="text-align:left">Operating Layer</th>
+<th style="text-align:center">Requires Public IP?</th>
+<th style="text-align:center">Bypasses CGNAT?</th>
+<th style="text-align:left">Attack Surface Exposed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Direct Port Forward</strong></td>
+<td style="text-align:left">Layer 4 (NAT)</td>
+<td style="text-align:center"><strong>Yes</strong></td>
+<td style="text-align:center">No</td>
+<td style="text-align:left">Raw application binary exposed directly to Internet</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>DMZ Host</strong></td>
+<td style="text-align:left">Layer 3/4</td>
+<td style="text-align:center"><strong>Yes</strong></td>
+<td style="text-align:center">No</td>
+<td style="text-align:left"><strong>Entire operating system (65,535 ports)</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Reverse Proxy (NGINX)</strong></td>
+<td style="text-align:left">Layer 7 (HTTP/TLS)</td>
+<td style="text-align:center"><strong>Yes</strong></td>
+<td style="text-align:center">No</td>
+<td style="text-align:left">Hardened web server only; backends isolated</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Cloudflare Tunnel</strong></td>
+<td style="text-align:left">Layer 7 / Tunnel</td>
+<td style="text-align:center">No</td>
+<td style="text-align:center"><strong>Yes</strong></td>
+<td style="text-align:left">Cloudflare edge proxy only; zero ports open on host</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Mesh VPN (Tailscale)</strong></td>
+<td style="text-align:left">Layer 3 (Overlay)</td>
+<td style="text-align:center">No</td>
+<td style="text-align:center"><strong>Yes</strong></td>
+<td style="text-align:left"><strong>Zero public exposure; Authenticated users only</strong></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="the-golden-rules-of-secure-service-exposure">The Golden Rules of Secure Service Exposure</h2>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| The 4 Invariants of Network Exposure                                    |
+|                                                                         |
+| Rule 1: Never expose databases, Docker daemons, or admin consoles       |
+|         (PostgreSQL, Redis, Elasticsearch) directly to the Internet.    |
+|                                                                         |
+| Rule 2: Prefer an authenticated VPN (WireGuard / Tailscale) over public |
+|         port forwarding for personal remote administration.             |
+|                                                                         |
+| Rule 3: If a service MUST be publicly accessible (e.g. public website), |
+|         always terminate traffic at a hardened Layer 7 Reverse Proxy.   |
+|                                                                         |
+| Rule 4: Disable UPnP permanently on all network routers.                |
++-------------------------------------------------------------------------+
+</code></pre>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-nat-hairpinning-nat-loopback-black-hole">The NAT Hairpinning (NAT Loopback) Black Hole</h3>
+<ul>
+<li><strong>Symptom</strong>: External users can access your home server via <code>https://example.com</code>, but devices on your home Wi-Fi fail with <code>Connection refused</code> or connect to the router's own administrative login page.</li>
+<li><strong>Cause</strong>: When an internal LAN device queries <code>example.com</code>, DNS resolves to the router's public WAN IP. The internal device sends a packet to the WAN IP. The router receives a packet on its LAN interface destined for its own WAN IP and discards it because it lacks <strong>NAT Loopback (Hairpin NAT)</strong> routing logic.</li>
+<li><strong>Fix</strong>:
+<ol>
+<li>Enable &quot;NAT Loopback / NAT Hairpinning&quot; in your router settings.</li>
+<li>Or deploy <strong>Split-Horizon DNS</strong> on your local network (e.g. via Pi-hole or AdGuard Home): configure internal DNS to resolve <code>example.com</code> to the local LAN IP (<code>192.168.1.10</code>) for internal clients, bypassing the router WAN interface entirely.</li>
+</ol>
+</li>
+</ul>
+<h3 id="reverse-proxy-header-spoofing-vulnerability">Reverse Proxy Header Spoofing Vulnerability</h3>
+<ul>
+<li><strong>Symptom</strong>: An attacker bypasses IP-based access controls on a backend web app by adding an HTTP header: <code>X-Forwarded-For: 127.0.0.1</code>.</li>
+<li><strong>Cause</strong>: The backend application blindly trusts incoming <code>X-Forwarded-For</code> headers from any network connection. The attacker connected directly to the backend (or through a misconfigured proxy that appended rather than replaced the header).</li>
+<li><strong>Fix</strong>: In NGINX, explicitly overwrite the header:<pre data-lang="nginx" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">proxy_set_header </span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">X-Forwarded-For $remote_addr;</span></span>
+<span class="line"></span></code></pre>And in the backend application, configure a strict list of <strong>Trusted Proxies</strong> (e.g. only accept <code>X-Forwarded-For</code> if the immediate TCP connection originates from <code>127.0.0.1</code>).</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><a href="/docs/networking/routing/nat-pat-and-cgnat/" class="wikilink">NAT, PAT and CGNAT</a></li>
+<li><a href="/docs/networking/transport/sockets-and-ports/" class="wikilink">Sockets and ports</a></li>
+<li><a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/" class="wikilink">Firewalls and stateful filtering</a></li>
+<li><a href="/docs/networking/administration/web-servers-and-container-networking/" class="wikilink">Web servers and container networking</a></li>
+<li><a href="/docs/networking/crypto-and-access/vpns-wireguard-and-tailscale/" class="wikilink">VPNs, WireGuard and Tailscale</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-hierarchy-and-records/">DNS hierarchy and records</a><p>How the global DNS database is organised into zones, which servers answer for them and what each record type does.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-resolution-caching-and-security/">DNS resolution, caching and security</a><p>How a lookup is resolved step by step, where it is cached, and how DNS is attacked and protected.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/foundations/ethernet-switching-and-arp/">Ethernet, switching and ARP</a><p>How frames move inside a local network and how ARP maps IP addresses to MAC addresses.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/ip-privacy-geolocation-and-ddos/">IP privacy, geolocation and DDoS</a><p>What a public IP address does and does not reveal, and how denial-of-service attacks work.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/crypto-and-access/cryptography-tls-and-pki/">Cryptography, TLS and PKI</a><p>Symmetric and public-key cryptography, the TLS handshake and how certificates establish trust.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-hierarchy-and-records/">DNS hierarchy and records</a><p>How the global DNS database is organised into zones, which servers answer for them and what each record type does.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/">Firewalls and stateful filtering</a><p>How stateful firewalls track connections, and what actually decides whether a service is exposed.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/administration/web-servers-and-container-networking/">Web servers and container networking</a><p>Putting a reverse proxy and TLS in front of applications, and how containers fit into host networking.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#inbound-port-forwarding-destination-nat-dnat">Inbound Port Forwarding (Destination NAT / DNAT)</a></li><li class="l3"><a href="#why-raw-port-forwarding-is-dangerous">Why Raw Port Forwarding is Dangerous:</a></li><li class="l2"><a href="#layer-7-reverse-proxies-vs-layer-4-load-balancers">Layer 7 Reverse Proxies vs. Layer 4 Load Balancers</a></li><li class="l3"><a href="#layer-4-tcp-udp-vs-layer-7-http-application-proxies">Layer 4 (TCP/UDP) vs. Layer 7 (HTTP Application) Proxies:</a></li><li class="l3"><a href="#client-ip-preservation-x-forwarded-for">Client IP Preservation (X-Forwarded-For):</a></li><li class="l2"><a href="#encrypted-outbound-reverse-tunnels">Encrypted Outbound Reverse Tunnels</a></li><li class="l3"><a href="#ssh-remote-port-forwarding-ssh-r">SSH Remote Port Forwarding (ssh -R)</a></li><li class="l3"><a href="#cloudflare-tunnels-cloudflared-and-tailscale-funnel">Cloudflare Tunnels (cloudflared) and Tailscale Funnel</a></li><li class="l2"><a href="#exposure-mechanisms-compared">Exposure Mechanisms compared</a></li><li class="l2"><a href="#the-golden-rules-of-secure-service-exposure">The Golden Rules of Secure Service Exposure</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-nat-hairpinning-nat-loopback-black-hole">The NAT Hairpinning (NAT Loopback) Black Hole</a></li><li class="l3"><a href="#reverse-proxy-header-spoofing-vulnerability">Reverse Proxy Header Spoofing Vulnerability</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

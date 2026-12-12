@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Host services, hardware and state · garden</title>
+<meta name="description" content="Where a declarative NixOS configuration meets drivers and mutable machine state.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/nixos/host-services-hardware-and-state/">
+<meta property="og:title" content="Host services, hardware and state">
+<meta property="og:description" content="Where a declarative NixOS configuration meets drivers and mutable machine state.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/nixos/host-services-hardware-and-state/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/nixos/">NixOS configuration</a><i>/</i><span>Host services, hardware and state</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>5 min read</span></div><h1>Host services, hardware and state</h1><p class="lede">Where a declarative NixOS configuration meets drivers and mutable machine state.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/nixos/">nixos</a><a href="/tags/hardware/">hardware</a><a href="/tags/state/">state</a><a href="/tags/impermanence/">impermanence</a><a href="/tags/secrets/">secrets</a><a href="/tags/sops-nix/">sops-nix</a><a href="/tags/agenix/">agenix</a></span></div></header>
+<div class="prose"><p>A declarative NixOS configuration operates at the boundary between pure, reproducible package definitions and messy, physical machine state. Managing a production host requires isolating hardware-specific drivers, establishing clear mutable state boundaries, and defending secrets from the world-readable Nix store.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many beginners believe that <code>hardware-configuration.nix</code> is a complete, self-contained machine specification, or conversely, that storing API tokens, passwords, and SSH private keys in <code>.nix</code> files is safe because the repository is private.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>The World-Readable Store Secret Leak</strong>: Hardcoding a database password or API token into a <code>.nix</code> file (e.g. <code>services.database.password = &quot;secret123&quot;;</code>). The Nix evaluator embeds the string into <code>/nix/store/</code> paths with world-readable (<code>0444</code>) permissions. Any unprivileged user or process on the machine can read the secret via <code>grep -r &quot;secret&quot; /nix/store/</code>, and pushing store paths to a public binary cache permanently publishes the secret to the internet.</li>
+<li><strong>Missing Storage Drivers in Early Userspace</strong>: Adding a new PCIe NVMe controller or USB boot drive, but failing to register the required kernel module in <code>boot.initrd.availableKernelModules</code>. The kernel boots, fails to mount root, and halts.</li>
+<li><strong>State Drift Across System Rollbacks</strong>: Reverting a NixOS generation after a service upgrade performed a database schema migration. The software reverts to an older version, but the SQLite/PostgreSQL database in <code>/var/lib/</code> retains the newer schema, crashing the daemon on startup.</li>
+</ol>
+<h2 id="hardware-abstraction-hardware-configuration-nix">Hardware Abstraction: <code>hardware-configuration.nix</code></h2>
+<p>When NixOS is installed, <code>nixos-generate-config</code> inspects sysfs and probe data, generating <code>hardware-configuration.nix</code>:</p>
+<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{ config</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">,</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> lib</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">,</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> pkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">,</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> modulesPath</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">,</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> ... </span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}:</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  imports</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ (</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">modulesPath</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> +</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "/installer/scan/not-detected.nix"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">) ];</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  # 1. Early Boot Kernel Modules (Initramfs / Stage 1)</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  # Essential storage and bus drivers required to mount the root filesystem</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  boot</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">initrd</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">availableKernelModules</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"xhci_pci"</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "thunderbolt"</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "nvme"</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "usb_storage"</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "sd_mod"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ];</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  # 2. Runtime Kernel Modules (Loaded after root is mounted)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  boot</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">kernelModules</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"kvm-intel"</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "acpi_call"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ];</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  # 3. Persistent Block Device Filesystems (Referenced by UUID, NEVER device paths)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  fileSystems</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"/"</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    device</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "/dev/disk/by-uuid/3a8e1f5d-6a2c-4b9e-8f1d-7e9b4e5f6a7b"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    fsType</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "ext4"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  };</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  fileSystems</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"/boot"</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    device</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "/dev/disk/by-uuid/E1F5-6A2C"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    fsType</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "vfat"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  };</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  # 4. CPU Microcode Updates</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  hardware</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">cpu</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">intel</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">updateMicrocode</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70"> lib</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">mkDefault</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70"> config</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">hardware</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">enableRedistributableFirmware</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span>
+<span class="line"></span></code></pre><h3 id="the-invariants-of-hardware-configuration">The Invariants of Hardware Configuration</h3>
+<ul>
+<li><strong>Kernel Module Stages</strong>:
+<ul>
+<li><code>boot.initrd.availableKernelModules</code>: Drivers needed to locate, decrypt, and mount <code>/</code> (NVMe, SATA, USB, LUKS dm-crypt).</li>
+<li><code>boot.kernelModules</code>: Drivers needed for post-boot hardware features (virtualization <code>kvm-intel</code>, specialized sensors).</li>
+</ul>
+</li>
+<li><strong>UUID Referencing</strong>: Never reference disks via <code>/dev/sda</code> or <code>/dev/nvme0n1p2</code>; device node indices can shuffle across reboots. Always reference <code>/dev/disk/by-uuid/</code> or <code>/dev/disk/by-label/</code>.</li>
+</ul>
+<h2 id="ephemeral-roots-and-impermanence-erase-your-darlings">Ephemeral Roots and Impermanence (&quot;Erase Your Darlings&quot;)</h2>
+<p>To prevent accumulated configuration drift and verify declarative completeness, advanced NixOS systems use <strong>Impermanence</strong>:</p>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| RAM (tmpfs) - Wiped Completely on Every Reboot                          |
+| Mounted at: /                                                           |
+| Contains: /etc, /bin, /usr, /tmp, /run                                  |
++-------------------------------------------------------------------------+
+                                    |
+                    Bind Mounts &amp; Symlink Links
+                                    |
+                                    v
++-------------------------------------------------------------------------+
+| Persistent Physical NVMe Storage (/dev/disk/by-uuid/...)                |
+| Mounted at: /persist                                                    |
+|                                                                         |
+| 1. System Identity: /persist/etc/machine-id, /persist/etc/ssh/keys      |
+| 2. Persistent State: /persist/var/lib/ (Databases, NetworkManager)      |
+| 3. User Data       : /persist/home/user/ (Projects, Vaults, Documents) |
++-------------------------------------------------------------------------+
+</code></pre>
+<h3 id="why-impermanence-matters">Why Impermanence Matters</h3>
+<ul>
+<li>If an unmanaged file is imperatively dropped into <code>/etc</code> or <code>/var</code>, it is wiped instantly on reboot.</li>
+<li>Proves with mathematical certainty that the entire operating system is 100% defined by the Git flake repository.</li>
+</ul>
+<h2 id="secret-management-sops-nix-vs-agenix">Secret Management: <code>sops-nix</code> vs. <code>agenix</code></h2>
+<p>Because all files in <code>/nix/store/</code> are world-readable, secrets must be encrypted at rest in Git and decrypted only into volatile RAM (<code>/run/secrets/</code>) at runtime.</p>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| Developer Workstation                                                   |
+| Plaintext Secret (password.txt)                                         |
+|   |-&gt; Encrypted via Host SSH Public Key (age / sops)                     |
+|   v                                                                     |
+| Encrypted Ciphertext (.yaml / .age) -&gt; Safely Committed to Public Git   |
++-------------------------------------------------------------------------+
+                                    |
+                            git push / git pull
+                                    |
+                                    v
++-------------------------------------------------------------------------+
+| Production NixOS Target                                                 |
+| Reads Encrypted File from Flake Input                                   |
+|   |-&gt; Decrypts using Machine Private Key (/etc/ssh/ssh_host_ed25519_key) |
+|   v                                                                     |
+| In-Memory Runtime Secrets (tmpfs at /run/secrets/password)               |
+| Permissions: 0400 (Readable exclusively by the designated daemon UID)  |
++-------------------------------------------------------------------------+
+</code></pre>
+<h3 id="comparison-secret-management-engines">Comparison: Secret Management Engines</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Solution</th>
+<th style="text-align:left">Encryption Primitive</th>
+<th style="text-align:left">Decryption Key</th>
+<th style="text-align:left">Runtime Storage</th>
+<th style="text-align:left">Primary Advantage</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong><code>sops-nix</code></strong></td>
+<td style="text-align:left">PGP / Age / AWS KMS / GCP KMS</td>
+<td style="text-align:left">SSH Host Key (<code>ed25519</code>)</td>
+<td style="text-align:left"><code>/run/secrets/</code> (tmpfs)</td>
+<td style="text-align:left">In-place partial YAML/JSON editing</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong><code>agenix</code></strong></td>
+<td style="text-align:left">Pure Age encryption</td>
+<td style="text-align:left">SSH Host Key (<code>ed25519</code>)</td>
+<td style="text-align:left"><code>/run/secrets/</code> (tmpfs)</td>
+<td style="text-align:left">Minimal, zero extra daemon overhead</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>systemd-creds</strong></td>
+<td style="text-align:left">TPM2 hardware chip</td>
+<td style="text-align:left">TPM2 PCR Registers</td>
+<td style="text-align:left">Direct service injection</td>
+<td style="text-align:left">Hardware-bound; immune to offline extraction</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="state-layers-compared">State Layers compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Layer</th>
+<th style="text-align:left">Filesystem Path</th>
+<th style="text-align:left">Volatility</th>
+<th style="text-align:left">Management Model</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Declarative Core</strong></td>
+<td style="text-align:left"><code>/nix/store/</code></td>
+<td style="text-align:left">Immutable; managed by Nix</td>
+<td style="text-align:left">Built from Flake; cleaned by GC</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>System Profile</strong></td>
+<td style="text-align:left"><code>/run/current-system</code></td>
+<td style="text-align:left">Swapped atomically</td>
+<td style="text-align:left">Managed by <code>switch-to-configuration</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Runtime Volatile</strong></td>
+<td style="text-align:left"><code>/run</code>, <code>/dev/shm</code>, <code>/tmp</code></td>
+<td style="text-align:left">Cleared on reboot</td>
+<td style="text-align:left">Managed by kernel <code>tmpfs</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Mutable Host State</strong></td>
+<td style="text-align:left"><code>/var/lib/</code>, <code>/var/log/</code></td>
+<td style="text-align:left">Permanent across reboots</td>
+<td style="text-align:left">Managed by individual daemons</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>User Persistent</strong></td>
+<td style="text-align:left"><code>/home/</code></td>
+<td style="text-align:left">Permanent across reboots</td>
+<td style="text-align:left">Managed by user / Home Manager</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="host-ssh-key-regeneration-lockout">Host SSH Key Regeneration Lockout</h3>
+<ul>
+<li><strong>Symptom</strong>: After deploying an impermanence setup, you reboot and can no longer SSH into the machine; host key verification fails with <code>REMOTE HOST IDENTIFICATION HAS CHANGED!</code>.</li>
+<li><strong>Cause</strong>: The host SSH keys in <code>/etc/ssh/ssh_host_*_key</code> were stored on the ephemeral tmpfs root. On reboot, the keys were wiped, forcing the SSH daemon to generate random new keys.</li>
+<li><strong>Fix</strong>: Always bind-mount <code>/etc/ssh/</code> to a persistent storage location (<code>/persist/etc/ssh/</code>).</li>
+</ul>
+<h3 id="secret-permission-races-in-systemd-units">Secret Permission Races in Systemd Units</h3>
+<ul>
+<li><strong>Symptom</strong>: A PostgreSQL or NGINX service fails to start with <code>Permission denied</code> when reading <code>/run/secrets/db_password</code>.</li>
+<li><strong>Cause</strong>: The secret was decrypted with default owner <code>root:root (0400)</code>, but the daemon executes under an unprivileged UID (<code>postgres:postgres</code>).</li>
+<li><strong>Fix</strong>: Declare explicit ownership in your secret configuration:<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">sops</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">secrets</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">db_password</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  owner</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70"> config</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">services</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">postgresql</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">user</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  group</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70"> config</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">services</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">postgresql</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">group</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  mode</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "0400"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic">;</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/nixos/nixos-modules/" class="wikilink">NixOS modules</a></li>
+<li><a href="/docs/nix/nixos/nixos-activation/" class="wikilink">NixOS activation</a></li>
+<li><a href="/docs/nix/nixos/nixos-recovery-and-data-safety/" class="wikilink">NixOS recovery and data safety</a></li>
+<li><a href="/docs/nix/linux/linux-foundations/" class="wikilink">Linux foundations</a></li>
+<li><a href="/docs/nix/linux/boot-init-and-systemd/" class="wikilink">Boot, init and systemd</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-seedling" title="Seedling"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M12 15c0-2-1.5-4-5-4 0 2.5 1.5 4 5 4z"/></svg></span><div><a href="/docs/gaming/runbooks/gameclean-and-prefix-hygiene/">Gameclean and Prefix Hygiene</a><p>A Windows game leaves files in five places on Linux. Deleting its folder only removes the first.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/foundations/network-hardware-and-vlans/">Network hardware and VLANs</a><p>The five devices inside a home router, how switches work, and how VLANs separate traffic.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/networking-glossary-and-reference/">Networking glossary and reference</a><p>Terms, standard ports, reserved address ranges, command cheat sheets and troubleshooting trees in one place.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/gaming/wine-proton/nixos-wine-and-proton-mechanics/">NixOS Wine and Proton Mechanics</a><p>Wine and Proton runners cannot start on NixOS directly. Run them through umu-run and edit prefix registries with the wineserver stopped.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/nixos/nixos-activation/">NixOS activation</a><p>How switch-to-configuration turns a built system closure into the running system.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/nixos/nixos-modules/">NixOS modules</a><p>How the module system merges options with types and priorities to produce one system configuration.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/nixos/nixos-recovery-and-data-safety/">NixOS recovery and data safety</a><p>What a generation rollback restores and what it cannot, and how to plan for the rest.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#hardware-abstraction-hardware-configuration-nix">Hardware Abstraction: hardware-configuration.nix</a></li><li class="l3"><a href="#the-invariants-of-hardware-configuration">The Invariants of Hardware Configuration</a></li><li class="l2"><a href="#ephemeral-roots-and-impermanence-erase-your-darlings">Ephemeral Roots and Impermanence (&quot;Erase Your Darlings&quot;)</a></li><li class="l3"><a href="#why-impermanence-matters">Why Impermanence Matters</a></li><li class="l2"><a href="#secret-management-sops-nix-vs-agenix">Secret Management: sops-nix vs. agenix</a></li><li class="l3"><a href="#comparison-secret-management-engines">Comparison: Secret Management Engines</a></li><li class="l2"><a href="#state-layers-compared">State Layers compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#host-ssh-key-regeneration-lockout">Host SSH Key Regeneration Lockout</a></li><li class="l3"><a href="#secret-permission-races-in-systemd-units">Secret Permission Races in Systemd Units</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 114 63 100 60 74"/><g class="leaves"><ellipse cx="49.8" cy="123.8" rx="12" ry="5.0" transform="rotate(28 49.8 123.8)"/><ellipse cx="71.9" cy="107.1" rx="14" ry="5.9" transform="rotate(-28 71.9 107.1)"/><ellipse cx="46.4" cy="90.4" rx="16" ry="6.7" transform="rotate(28 46.4 90.4)"/><ellipse cx="70.2" cy="77.8" rx="12" ry="5.0" transform="rotate(-28 70.2 77.8)"/></g><ellipse class="bud" cx="60" cy="66" rx="6" ry="10"/></g></svg><p><b>Budding</b>Taking shape.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

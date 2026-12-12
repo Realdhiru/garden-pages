@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reference Tracking and Closure Invariants · garden</title>
+<meta name="description" content="Nix finds runtime dependencies by scanning outputs for store hashes. This note sets out the properties that make that safe and why a Nix store can never have dangling links.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/fundamentals/reference-tracking-and-closure-invariants/">
+<meta property="og:title" content="Reference Tracking and Closure Invariants">
+<meta property="og:description" content="Nix finds runtime dependencies by scanning outputs for store hashes. This note sets out the properties that make that safe and why a Nix store can never have dangling links.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/fundamentals/reference-tracking-and-closure-invariants/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/fundamentals/">Nix fundamentals</a><i>/</i><span>Reference Tracking and Closure Invariants</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>6 min read</span></div><h1>Reference Tracking and Closure Invariants</h1><p class="lede">Nix finds runtime dependencies by scanning outputs for store hashes. This note sets out the properties that make that safe and why a Nix store can never have dangling links.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/nix/">nix</a><a href="/tags/closures/">closures</a><a href="/tags/references/">references</a><a href="/tags/store-paths/">store-paths</a><a href="/tags/theory/">theory</a></span></div></header>
+<div class="prose"><p>Nix finds dependencies by scanning build outputs for the hashes of its inputs. This removes undeclared dependencies without language-specific manifests. It works only if a few properties hold, set out by Dolstra (2006) and formalized by Zwinger (2025).</p>
+<h2 id="why-manifests-fail">Why manifests fail</h2>
+<p>Debian <code>dpkg</code>, Red Hat <code>RPM</code> and Arch <code>pacman</code> treat dependencies as names in a manifest, such as <code>Requires: python &gt;= 3.10</code>.</p>
+<ol>
+<li><strong>Phantom dependencies.</strong> A maintainer builds on a machine that has <code>libxml2</code> in <code>/usr/lib</code>. The configure script finds and links it, but the maintainer forgets to list it in the spec file. The binary works for them and fails on a clean machine with <code>error while loading shared libraries</code>.</li>
+<li><strong>Drift in resolution.</strong> Two systems build the same package with <code>Requires: openssl</code>. One builds against OpenSSL 1.1.1u, the other against 3.0.2. The binaries differ in behaviour, memory use and security posture despite an identical specification.</li>
+<li><strong>Dangling references.</strong> Removing a library deletes files from <code>/usr/lib</code>. Applications that used it now have dangling dynamic links and crash, and the OS cannot tell whether any remaining binary still points at the deleted files.</li>
+</ol>
+<h2 id="five-properties">Five properties</h2>
+<p>Let <code>dependencies(a)</code> be the dependencies of package <code>a</code>, <code>identifier(b)</code> the store path string of <code>b</code>, and <code>output(a)</code> the file contents of <code>a</code>'s build output.</p>
+<pre class="code"><code>1. P_suff   a reference implies a dependency (safe to grep for hashes)
+   P_ent    hash entropy keeps collisions with random data negligible
+   P_inj    every package reference is globally unique
+2. P_necc   a true dependency appears verbatim in the output at least once
+3. P_enum   references are never compressed or hidden, so all can be found
+4. P_len    all references have the same byte length
+5. P_rewrite references can be rewritten in place without corruption
+</code></pre>
+<p><strong>P_suff.</strong> If artifact <code>a</code> contains the identifier of <code>b</code>, then a valid deployment of <code>a</code> includes <code>b</code>. Scanning outputs for store hashes never pulls in an unrelated package. It has two parts:</p>
+<ul>
+<li><code>P_ent</code>: identifiers carry enough entropy to tell them from arbitrary data. Nix uses 160-bit hashes, so the collision chance is about 2^-160.</li>
+<li><code>P_inj</code>: different dependencies have different identifiers.</li>
+</ul>
+<p><strong>P_necc.</strong> Every real runtime dependency leaves at least one findable trace. Executables and libraries keep store paths in ELF <code>DT_RUNPATH</code>, in script shebangs (<code>#!/nix/store/.../bin/bash</code>) or in static configuration strings.</p>
+<p><strong>P_enum.</strong> A stronger form: every occurrence of a dependency identifier is visible as a plain, unencoded byte sequence. Reference rewriting (grafting) needs this. A reference that is bit-packed, base64-encoded or compressed inside an embedded archive cannot be found or patched.</p>
+<p><strong>P_len.</strong> Every store reference has the same length. In Nix each store path hash is exactly 32 base-32 characters. That lets you substitute bytes in place without moving later offsets or breaking ELF headers.</p>
+<h2 id="closures">Closures</h2>
+<p>A deployment is a set of (path, content) pairs <code>C</code>. Its closure <code>C'</code> is the smallest superset of <code>C</code> that is closed under the references relation: if a file in <code>C'</code> references path <code>p</code>, then <code>p</code> is in <code>C'</code>.</p>
+<p>A store is valid only if it satisfies the closure invariant: if path <code>p</code> is present and complete on disk, so is every path that <code>p</code> references.</p>
+<p><strong>What you get.</strong> If a package is in <code>/nix/store/</code>, every shared library, interpreter and configuration file it needs is there too. Dangling links and missing transitive libraries cannot occur.</p>
+<h2 id="how-an-input-addressed-path-is-built">How an input-addressed path is built</h2>
+<p>In the standard input-addressed model, the path is computed from the derivation's inputs before compilation runs.</p>
+<pre class="code"><code>storePath   = nixStore + &quot;/&quot; + truncatedHash(fingerprint) + &quot;-&quot; + name
+fingerprint = type + &quot;:sha256:&quot; + truncatedHash(innerFingerprint) + &quot;:&quot; + nixStore + &quot;:&quot; + name
+</code></pre>
+<ul>
+<li><code>nixStore</code> is the store root, normally <code>/nix/store</code>.</li>
+<li><code>type</code> is <code>text</code> (files written directly, such as <code>.drv</code> files and builder scripts), <code>source</code> (imported source trees) or <code>output</code> (realized build outputs).</li>
+<li><code>innerFingerprint</code> is the raw bytes for <code>text</code>, the canonical NAR stream for <code>source</code>, and for <code>output</code> the <code>.drv</code> ATerm with its <code>outputs</code> paths blanked, which avoids a circular definition.</li>
+</ul>
+<pre class="code"><code>derivation inputs (.drv ATerm)
+  ├── builder: /nix/store/...-bash
+  ├── src: /nix/store/...-source.tar.gz
+  ├── buildInputs: [/nix/store/...-glibc, /nix/store/...-libuv]
+  └── env: { CFLAGS = &quot;-O2&quot;; ... }
+        │  SHA-256 over the masked ATerm
+        ▼
+  innerFingerprint
+        ▼
+  fingerprint = &quot;output:sha256:&quot; + hash(inner) + &quot;:/nix/store:neovim-0.10.0&quot;
+        │  SHA-256, truncated to 160 bits
+        ▼
+  8f3d1a6s9e2w4p7k...   (32 base-32 characters)
+        ▼
+  /nix/store/8f3d1a6s9e2w4p7k...-neovim-0.10.0
+</code></pre>
+<h3 id="why-160-bits">Why 160 bits</h3>
+<ol>
+<li><strong>History.</strong> Early Nix (2003) used 128-bit MD5, written as 32 hex characters. After MD5 broke, Nix moved to 160-bit SHA-1. A custom base-32 alphabet kept the identifier at 32 characters (160 / 5) where hex would need 40, so tools that hardcoded the length still worked.</li>
+<li><strong>Filename limits.</strong> When SHA-1 was retired in 2017 for SHA-256, a full 256-bit hash in base-32 needs 52 characters. With the package name and version, that exceeds the 64-character limit of the ISO-9660 Joliet extension, which matters for booting NixOS installation media from CD and USB.</li>
+<li><strong>Enough entropy.</strong> 160 bits gives about 1.46 x 10^48 states, which makes a collision in reference scanning infeasible.</li>
+</ol>
+<h2 id="canonicalization">Canonicalization</h2>
+<p>Before an output is registered in <code>/nix/store/</code>, the daemon removes environmental non-determinism:</p>
+<ol>
+<li><strong>Timestamps.</strong> <code>mtime</code> and <code>atime</code> are set to Unix epoch 0 (<code>1970-01-01 00:00:00 UTC</code>).</li>
+<li><strong>Permissions.</strong> Directories and executables become <code>0555</code> (<code>r-xr-xr-x</code>), other files <code>0444</code> (<code>r--r--r--</code>). SUID, SGID and the sticky bit are always removed.</li>
+<li><strong>File types.</strong> Sockets, character and block devices and FIFOs are refused, and realization fails. Only regular files, directories and symlinks are allowed.</li>
+</ol>
+<h2 id="which-features-need-which-properties">Which features need which properties</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Feature</th>
+<th style="text-align:center">P_suff</th>
+<th style="text-align:center">P_necc</th>
+<th style="text-align:center">P_enum</th>
+<th style="text-align:center">P_len</th>
+<th style="text-align:left">What breaks if the property fails</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">Input-addressed Nix</td>
+<td style="text-align:center">Yes</td>
+<td style="text-align:center">Yes</td>
+<td style="text-align:center">No</td>
+<td style="text-align:center">No</td>
+<td style="text-align:left">Crashes if a dependency hides in compressed data (P_necc)</td>
+</tr>
+<tr>
+<td style="text-align:left">Content-addressed Nix</td>
+<td style="text-align:center">Yes</td>
+<td style="text-align:center">Yes</td>
+<td style="text-align:center">Yes</td>
+<td style="text-align:center">Yes</td>
+<td style="text-align:left">Dangling links or corrupt binaries during post-build rewriting (P_enum)</td>
+</tr>
+<tr>
+<td style="text-align:left">Grafting (GNU Guix)</td>
+<td style="text-align:center">Yes</td>
+<td style="text-align:center">Yes</td>
+<td style="text-align:center">Yes</td>
+<td style="text-align:center">Yes</td>
+<td style="text-align:left">Broken binaries if the new path has a different length (P_len)</td>
+</tr>
+<tr>
+<td style="text-align:left">Binary relocatability</td>
+<td style="text-align:center">Yes</td>
+<td style="text-align:center">Yes</td>
+<td style="text-align:center">Yes</td>
+<td style="text-align:center">Yes</td>
+<td style="text-align:left">Corrupt ELF tables if rewritten paths shift string-table offsets</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="compressed-assets-hide-references">Compressed assets hide references</h3>
+<ul>
+<li><strong>Symptom</strong>: an application builds in Nix and then fails in production with <code>File not found</code> for a helper file or binary.</li>
+<li><strong>Cause</strong>: the build compressed its assets (<code>gzip</code>, <code>zstd</code>, zip) into a packfile after compiling. The <code>/nix/store/...</code> string is now compressed, so its plain ASCII hash is not in the file. P_necc fails, the scanner misses the dependency, and garbage collection removes the tool.</li>
+<li><strong>Fix</strong>: keep a plain-text reference in the output:<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">postInstall</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ''</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">  # make the reference scanner see the runtime dependency</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">  echo "</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">${</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">pkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">myDependency</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">}</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">" >> $out/nix-support/runtime-deps</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">''</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic">;</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h3 id="suid-bits-are-stripped">SUID bits are stripped</h3>
+<ul>
+<li><strong>Symptom</strong>: you package <code>ping</code>, <code>sudo</code> or <code>mount</code> with <code>chmod 4755 $out/bin/tool</code>, and running it gives <code>Operation not permitted</code>.</li>
+<li><strong>Cause</strong>: canonicalization always strips <code>setuid</code> and <code>setgid</code> before the files become read-only in <code>/nix/store/</code>. This prevents local privilege escalation.</li>
+<li><strong>Fix</strong>: do not set SUID in a derivation. Use <code>security.wrappers</code> in the NixOS module system, which creates setuid wrappers in <code>/run/wrappers/bin/</code> at activation.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/fundamentals/nix-mental-model/" class="wikilink">Nix Mental Model</a></li>
+<li><a href="/docs/nix/fundamentals/nix-build-graph-caches-and-trust/" class="wikilink">Nix Build Graph, Caches, and Trust</a></li>
+<li><a href="/docs/nix/fundamentals/content-addressing-trust-and-equivalence-classes/" class="wikilink">Content-Addressing, Trust, and Equivalence Classes</a></li>
+<li><a href="/docs/nix/fundamentals/build-dynamism-ifd-and-incremental-compilation/" class="wikilink">Build Dynamism, IFD, and Incremental Compilation</a></li>
+<li><a href="/docs/nix/fundamentals/reproducible-builds/" class="wikilink">Reproducible builds</a></li>
+<li><a href="/docs/nix/packaging/elf-binaries-and-patchelf/" class="wikilink">ELF binaries and patchelf</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/flakes-and-inputs/">Flakes and Inputs</a><p>Flakes give a Nix project pinned inputs, a lockfile and standard outputs. This covers the schema, flake.lock, follows and the Git rules.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/operations/generations-profiles-and-garbage-collection/">Generations, profiles and garbage collection</a><p>How Nix tracks generations and GC roots, and why garbage collection can never remove something in use.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/nix-language-primer/">Nix Language Primer</a><p>The Nix language is lazy, pure and functional. This covers its syntax, scoping, laziness and the fixpoint trick behind overlays.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/other-platforms/nix-on-macos/">Nix on macOS</a><p>Running Nix on Darwin: the XNU kernel, Mach-O, the sealed APFS volume and nix-darwin.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/course/getting-started/1-6-nix-garbage-collection-cleaning-up-the-store/">1.6 Nix garbage collection: cleaning up the store</a><p>Store outputs reference other store paths.</p></div></li><li><span class="stage stage-seedling" title="Seedling"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M12 15c0-2-1.5-4-5-4 0 2.5 1.5 4 5 4z"/></svg></span><div><a href="/docs/nix/course/nix-build-internals/4-5-how-nix-finds-your-runtime-dependencies/">4.5 How Nix finds your runtime dependencies</a><p>A compiler needed only during compilation may be a build dependency without belonging in the final application’s runtime closure.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/build-dynamism-ifd-and-incremental-compilation/">Build Dynamism, IFD, and Incremental Compilation</a><p>Nix plans the whole build before running it, which allows parallelism but rules out file-level incremental builds. Import from derivation and dynamic derivations work around that.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/content-addressing-trust-and-equivalence-classes/">Content-Addressing, Trust, and Equivalence Classes</a><p>Why input-addressed stores are unsafe to share between untrusted users, what content-addressing fixes, and why it has proved hard to ship.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/dynamic-linking-and-the-stat-storm/">Dynamic linking and the stat storm</a><p>Why a store-based system makes the dynamic linker slow, and how RUNPATH changes library lookup.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/references/">References</a><p>Standards, kernel documentation, POSIX references and official manuals behind the Linux and Nix notes.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/fundamentals/reproducible-builds/">Reproducible builds</a><p>What reproducible means, why containers do not guarantee it, how to find sources of non-determinism and why it matters for supply-chain security.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-manifests-fail">Why manifests fail</a></li><li class="l2"><a href="#five-properties">Five properties</a></li><li class="l2"><a href="#closures">Closures</a></li><li class="l2"><a href="#how-an-input-addressed-path-is-built">How an input-addressed path is built</a></li><li class="l3"><a href="#why-160-bits">Why 160 bits</a></li><li class="l2"><a href="#canonicalization">Canonicalization</a></li><li class="l2"><a href="#which-features-need-which-properties">Which features need which properties</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#compressed-assets-hide-references">Compressed assets hide references</a></li><li class="l3"><a href="#suid-bits-are-stripped">SUID bits are stripped</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 114 63 100 60 74"/><g class="leaves"><ellipse cx="49.8" cy="123.8" rx="12" ry="5.0" transform="rotate(28 49.8 123.8)"/><ellipse cx="71.9" cy="107.1" rx="14" ry="5.9" transform="rotate(-28 71.9 107.1)"/><ellipse cx="46.4" cy="90.4" rx="16" ry="6.7" transform="rotate(28 46.4 90.4)"/><ellipse cx="70.2" cy="77.8" rx="12" ry="5.0" transform="rotate(-28 70.2 77.8)"/></g><ellipse class="bud" cx="60" cy="66" rx="6" ry="10"/></g></svg><p><b>Budding</b>Taking shape.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

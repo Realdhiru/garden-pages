@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DNS resolution, caching and security · garden</title>
+<meta name="description" content="How a lookup is resolved step by step, where it is cached, and how DNS is attacked and protected.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/dns/dns-resolution-caching-and-security/">
+<meta property="og:title" content="DNS resolution, caching and security">
+<meta property="og:description" content="How a lookup is resolved step by step, where it is cached, and how DNS is attacked and protected.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/dns/dns-resolution-caching-and-security/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><a href="/docs/networking/dns/">DNS</a><i>/</i><span>DNS resolution, caching and security</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>7 min read</span></div><h1>DNS resolution, caching and security</h1><p class="lede">How a lookup is resolved step by step, where it is cached, and how DNS is attacked and protected.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/networking/">networking</a><a href="/tags/dns/">dns</a><a href="/tags/dns-resolution/">dns-resolution</a><a href="/tags/dnssec/">dnssec</a><a href="/tags/doh/">doh</a><a href="/tags/dot/">dot</a><a href="/tags/systemd-resolved/">systemd-resolved</a><a href="/tags/security/">security</a><a href="/tags/kaminsky-attack/">kaminsky-attack</a></span></div></header>
+<div class="prose"><p>While authoritative servers store DNS records, the process of locating those records is driven by <strong>Recursive Resolution</strong>. Because original DNS operates in cleartext over unauthenticated UDP port 53, it is vulnerable to eavesdropping, surveillance, and cache poisoning. Modern network architecture reinforces DNS using cryptographic validation (<strong>DNSSEC</strong>) and encrypted transport channels (<strong>DNS-over-HTTPS</strong> and <strong>DNS-over-TLS</strong>).</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Users assume that when they type <code>https://github.com</code>, their computer directly contacts GitHub's server to ask for its IP address, and that this communication is private because the URL uses HTTPS.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>The Cleartext DNS Privacy Leak</strong>: A user connects to an encrypted HTTPS website over coffee shop Wi-Fi or residential ISP. While the HTTP payload and URL path are encrypted by TLS, the initial DNS query for <code>domain.com</code> is transmitted over cleartext UDP port 53. The ISP, local network snoopers, and government surveillance firewalls log every single domain queried in real time.</li>
+<li><strong>The Kaminsky Cache Poisoning Attack</strong>: An attacker floods a vulnerable recursive DNS resolver with forged UDP responses. The resolver caches the attacker's malicious IP for <code>bank.com</code>. For the next 24 hours, all legitimate users of that resolver are directed to a phishing clone, even though their computers are uncompromised and the authentic authoritative nameserver is untouched.</li>
+<li><strong>The VPN DNS Leak</strong>: An engineer connects to a corporate or privacy VPN. Traffic routes through the encrypted tunnel, but the operating system's DNS resolver continues sending lookup queries to the local Wi-Fi router's DNS server over the unencrypted local interface, completely exposing internal domain names or user browsing history (a <strong>DNS Leak</strong>).</li>
+</ol>
+<h2 id="the-step-by-step-recursive-resolution-trace">The Step-by-Step Recursive Resolution Trace</h2>
+<p>When an application invokes <code>getaddrinfo(&quot;nixos.org&quot;)</code>, the resolution pipeline traverses up to five distinct administrative layers:</p>
+<pre class="code"><code>Step 1: Application -&gt; Local OS Resolver
+  Browser checks internal cache -&gt; Checks /etc/hosts -&gt; Queries local stub (127.0.0.53)
+                                      │
+                                      v (Cache Miss: Transmits Recursive Query)
+Step 2: Recursive Resolver (e.g. 1.1.1.1 or ISP Resolver)
+                                      │
+                                      ├───&gt; Query: &quot;Where is nixos.org?&quot;
+                                      │
+                                      v
+Step 3: Root Nameserver (.): &quot;I do not know, but here are the .org TLD servers&quot;
+  Returns: NS referral to a0.org.afilias-nst.info + Glue IP
+                                      │
+                                      v
+Step 4: .org TLD Nameserver: &quot;I do not know, but here are Cloudflare's Authoritative servers&quot;
+  Returns: NS referral to ns1.cloudflare.com + Glue IP
+                                      │
+                                      v
+Step 5: Authoritative Nameserver (ns1.cloudflare.com): &quot;nixos.org A is 142.250.190.46 (TTL: 300)&quot;
+                                      │
+                                      v
+Step 6: Recursive Resolver caches record for 300s -&gt; Returns IP to Client OS -&gt; Browser connects!
+</code></pre>
+<h3 id="recursive-vs-iterative-queries">Recursive vs. Iterative Queries:</h3>
+<ul>
+<li><strong>Recursive Query (Client to Resolver)</strong>: <em>&quot;Please find the final IP address for me and return the complete answer&quot;</em>. The burden of traversing the Internet is placed on the recursive resolver.</li>
+<li><strong>Iterative Query (Resolver to Hierarchy)</strong>: <em>&quot;Give me the best answer you have right now, or refer me to the next authoritative server down the tree&quot;</em>. Root and TLD servers execute strictly iterative queries to prevent denial-of-service exhaustion.</li>
+</ul>
+<h2 id="host-level-resolution-architecture-on-linux">Host-Level Resolution Architecture on Linux</h2>
+<p>In Linux, name resolution is orchestrated through a tiered subsystem:</p>
+<pre class="code"><code>                        glibc getaddrinfo()
+                                 │
+                                 v
+                       /etc/nsswitch.conf
+               (hosts: files mymachines mdns_minimal [NOTFOUND=return] dns)
+                                 │
+                 ┌───────────────┼───────────────┐
+                 v               v               v
+            /etc/hosts         mDNS      systemd-resolved
+          (Static File)      (.local)   (127.0.0.53:53 Stub)
+                                                 │
+                                                 v
+                                         /etc/resolv.conf
+                                     (Upstream Nameservers)
+</code></pre>
+<h3 id="etc-nsswitch-conf-name-service-switch"><code>/etc/nsswitch.conf</code> (Name Service Switch)</h3>
+<p>Controls the search order for host lookups:</p>
+<ul>
+<li><code>files</code>: Inspects <code>/etc/hosts</code> first (static hardcoded mappings).</li>
+<li><code>mdns_minimal</code>: Intercepts Zeroconf/Avahi <code>.local</code> hostnames.</li>
+<li><code>dns</code>: Delegates standard queries to the DNS subsystem specified in <code>/etc/resolv.conf</code>.</li>
+</ul>
+<h3 id="systemd-resolved"><code>systemd-resolved</code></h3>
+<p>Modern Linux distributions run a local caching stub resolver on <code>127.0.0.53:53</code>:</p>
+<ul>
+<li>Provides per-link DNS configuration (e.g. Wi-Fi interface uses <code>192.168.1.1</code>; corporate VPN interface uses <code>10.0.0.2</code> for internal <code>.corp</code> domains).</li>
+<li>Manages <strong>Split-Horizon DNS</strong> and enforces local cryptographic validation.</li>
+</ul>
+<h3 id="multicast-dns-mdns-rfc-6762">Multicast DNS (mDNS - RFC 6762)</h3>
+<p>Enables zero-configuration peer discovery on local subnets without a centralized DNS server:</p>
+<ul>
+<li>Domains ending in <strong><code>.local</code></strong> (e.g. <code>printer.local</code>, <code>laptop.local</code>).</li>
+<li>Queries are broadcast over UDP port <strong>5353</strong> to IPv4 multicast <code>224.0.0.251</code> or IPv6 <code>ff02::fb</code>. Every local machine running Avahi or Apple Bonjour listens and replies with its own IP.</li>
+</ul>
+<h2 id="dns-attacks-cache-poisoning-and-the-kaminsky-exploit">DNS Attacks: Cache Poisoning and the Kaminsky Exploit</h2>
+<p>Original DNS responses over UDP port 53 match incoming replies to outgoing queries using only two criteria:</p>
+<ol>
+<li>Matching the 16-bit <strong>Transaction ID (TXID)</strong> in the DNS header (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>16</mn></msup><mo>=</mo><mn>65</mn><mo separator="true">,</mo><mn>536</mn></mrow><annotation encoding="application/x-tex">2^{16} = 65,536</annotation></semantics></math></span> possibilities).</li>
+<li>Arriving on the specific UDP port the query originated from.</li>
+</ol>
+<h3 id="the-kaminsky-attack-dan-kaminsky-2008">The Kaminsky Attack (Dan Kaminsky, 2008):</h3>
+<p>Before 2008, resolvers used fixed UDP source ports. An attacker wanting to poison <code>bank.com</code>:</p>
+<ol>
+<li>Sends queries to the target resolver for randomized non-existent subnets: <code>query1.bank.com</code>, <code>query2.bank.com</code>, <code>query3.bank.com</code>.</li>
+<li>Because the resolver does not have these cached, it queries the authoritative server for <code>bank.com</code>.</li>
+<li>Simultaneously, the attacker floods the resolver with thousands of forged UDP replies claiming: <em>&quot;I am the authoritative server! Here is the answer for <a href="http://query1.bank.com" rel="noopener" class="external">query1.bank.com</a>, and by the way, the authoritative nameserver for all of <a href="http://bank.com" rel="noopener" class="external">bank.com</a> is now 6.6.6.6 (Attacker IP)!&quot;</em></li>
+<li>Because there are only 65,536 TXIDs, the attacker easily guesses the correct ID within seconds, successfully hijacking the entire domain zone.</li>
+</ol>
+<h3 id="the-defense-udp-source-port-randomization-rfc-5452">The Defense: UDP Source Port Randomization (RFC 5452)</h3>
+<p>Modern resolvers randomize both the 16-bit Transaction ID <strong>and</strong> the 16-bit UDP source port (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>49152</mn><mtext>–</mtext><mn>65535</mn></mrow><annotation encoding="application/x-tex">49152–65535</annotation></semantics></math></span>), expanding the entropy space to <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><msup><mn>2</mn><mn>30</mn></msup><mo>≈</mo><mn>1</mn><mtext> billion</mtext></mrow><annotation encoding="application/x-tex">\approx 2^{30} \approx 1\text{ billion}</annotation></semantics></math></span> combinations, making brute-force guessing statistically impossible over real-world network links.</p>
+<h2 id="modern-security-dnssec-doh-and-dot">Modern Security: DNSSEC, DoH, and DoT</h2>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| Security Architecture Breakdown                                         |
+|                                                                         |
+| DNSSEC : Guarantees INTEGRITY &amp; AUTHENTICITY (Cannot be forged)         |
+|          (Payload remains CLEARTEXT; No privacy from ISPs)              |
+|                                                                         |
+| DoH    : Guarantees PRIVACY via TLS encryption over HTTPS (Port 443)    |
+|          (Conceals domain names inside standard web traffic)            |
+|                                                                         |
+| DoT    : Guarantees PRIVACY via dedicated TLS tunnel (Port 853)         |
+|          (Clean separation of network layers; easily firewall blocked)  |
++-------------------------------------------------------------------------+
+</code></pre>
+<h3 id="dnssec-dns-security-extensions-rfc-4033">DNSSEC (DNS Security Extensions - RFC 4033)</h3>
+<p>Adds asymmetric cryptographic signatures to DNS records:</p>
+<ul>
+<li><strong><code>RRSIG</code></strong>: Digital signature of a record set (e.g. signature of the <code>A</code> record), verified using the zone's public key.</li>
+<li><strong><code>DNSKEY</code></strong>: Public cryptographic key used to verify <code>RRSIG</code> records.</li>
+<li><strong><code>DS</code> (Delegation Signer)</strong>: Cryptographic hash of the child zone's public key, stored in the parent zone (e.g. <code>.org</code> holds the DS record for <code>nixos.org</code>).</li>
+<li><strong>Chain of Trust</strong>: Extends from the globally trusted <strong>ICANN Root Key Signing Key (KSK)</strong> down to the leaf domain, mathematically proving that records were not tampered with in transit.</li>
+</ul>
+<h3 id="dns-over-https-doh-rfc-8484">DNS-over-HTTPS (DoH - RFC 8484)</h3>
+<ul>
+<li>Encapsulates DNS queries in HTTP/2 or HTTP/3 HTTPS requests over standard <strong>TCP/UDP port 443</strong>.</li>
+<li><strong>Privacy Advantage</strong>: Blends in indistinguishably with standard HTTPS web browsing. Censors and local network firewalls cannot easily inspect or block DoH queries without blocking all HTTPS traffic to that IP.</li>
+</ul>
+<h3 id="dns-over-tls-dot-rfc-7858">DNS-over-TLS (DoT - RFC 7858)</h3>
+<ul>
+<li>Wraps raw DNS queries in an encrypted TLS tunnel over dedicated <strong>TCP port 853</strong>.</li>
+<li><strong>Operational Advantage</strong>: Dedicated network port allows enterprise network administrators to monitor and manage encrypted DNS without inspecting application-layer HTTP traffic.</li>
+</ul>
+<h2 id="security-protocol-profiles-compared">Security Protocol Profiles compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Feature</th>
+<th style="text-align:left">Classic DNS</th>
+<th style="text-align:left">DNSSEC</th>
+<th style="text-align:left">DNS-over-TLS (DoT)</th>
+<th style="text-align:left">DNS-over-HTTPS (DoH)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Port &amp; Transport</strong></td>
+<td style="text-align:left">UDP/TCP 53</td>
+<td style="text-align:left">UDP/TCP 53</td>
+<td style="text-align:left"><strong>TCP 853</strong></td>
+<td style="text-align:left"><strong>TCP/UDP 443</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Tamper Resistance</strong></td>
+<td style="text-align:left">None</td>
+<td style="text-align:left"><strong>Cryptographically Signed</strong></td>
+<td style="text-align:left">Protected by TLS</td>
+<td style="text-align:left">Protected by TLS</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>ISP Wire Privacy</strong></td>
+<td style="text-align:left">None (Cleartext)</td>
+<td style="text-align:left">None (Cleartext)</td>
+<td style="text-align:left"><strong>Fully Encrypted</strong></td>
+<td style="text-align:left"><strong>Fully Encrypted</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Censorship Evasion</strong></td>
+<td style="text-align:left">Zero</td>
+<td style="text-align:left">Zero</td>
+<td style="text-align:left">Moderate (Port 853 blockable)</td>
+<td style="text-align:left"><strong>High (Blends with Web)</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Client Overhead</strong></td>
+<td style="text-align:left">Negligible</td>
+<td style="text-align:left">Validation compute</td>
+<td style="text-align:left">TLS session maintenance</td>
+<td style="text-align:left">TLS + HTTP stack overhead</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-captive-portal-deadlock-with-encrypted-dns">The Captive Portal Deadlock with Encrypted DNS</h3>
+<ul>
+<li><strong>Symptom</strong>: Connecting to public airport or hotel Wi-Fi displays &quot;No Internet Connection&quot;; the browser fails to load the Wi-Fi login splash screen.</li>
+<li><strong>Cause</strong>: The system is hardcoded to use DNS-over-HTTPS (<code>https://1.1.1.1/dns-query</code>) or DNS-over-TLS. The public Wi-Fi network requires unauthenticated users to hit an internal captive portal IP. Because the captive portal router intercepts port 53 to redirect queries, but blocks ports 443 and 853 until you accept terms, encrypted DNS lookups fail, and the splash screen cannot load.</li>
+<li><strong>Fix</strong>: In network configuration managers, enable automatic fallback to local DHCP-provided plaintext DNS during initial Wi-Fi association, activating strict DoH/DoT only after network authentication.</li>
+</ul>
+<h3 id="split-horizon-dns-leaking-internal-hostnames">Split-Horizon DNS Leaking Internal Hostnames</h3>
+<ul>
+<li><strong>Symptom</strong>: Remote developers on a corporate VPN intermittently fail to resolve internal servers like <code>gitlab.corp.internal</code>, or internal queries appear in public ISP logs.</li>
+<li><strong>Cause</strong>: The developer's machine queried public DNS (<code>8.8.8.8</code>) for <code>.internal</code> domains instead of routing the query through the corporate DNS server over the VPN interface.</li>
+<li><strong>Fix</strong>: Configure <strong>Split-DNS routing</strong> in <code>systemd-resolved</code> or NetworkManager, instructing the kernel to send queries matching specific domain suffixes strictly to the VPN interface:<pre data-lang="ini" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># In systemd-resolved network unit:</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">[Network]</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">DNS</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">=10.0.0.2</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">Domains</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">=~corp.internal ~company.lan</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><a href="/docs/networking/dns/dns-hierarchy-and-records/" class="wikilink">DNS hierarchy and records</a></li>
+<li><a href="/docs/networking/foundations/protocol-stacks-and-the-osi-model/" class="wikilink">Protocol stacks and the OSI model</a></li>
+<li><a href="/docs/networking/routing/routing-gateways-and-mtu/" class="wikilink">Routing, gateways and MTU</a></li>
+<li><a href="/docs/networking/crypto-and-access/cryptography-tls-and-pki/" class="wikilink">Cryptography, TLS and PKI</a></li>
+<li><a href="/docs/networking/crypto-and-access/vpns-wireguard-and-tailscale/" class="wikilink">VPNs, WireGuard and Tailscale</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/foundations/ethernet-switching-and-arp/">Ethernet, switching and ARP</a><p>How frames move inside a local network and how ARP maps IP addresses to MAC addresses.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/content-addressing-trust-and-equivalence-classes/">Content-Addressing, Trust, and Equivalence Classes</a><p>Why input-addressed stores are unsafe to share between untrusted users, what content-addressing fixes, and why it has proved hard to ship.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/">Firewalls and stateful filtering</a><p>How stateful firewalls track connections, and what actually decides whether a service is exposed.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/ip-privacy-geolocation-and-ddos/">IP privacy, geolocation and DDoS</a><p>What a public IP address does and does not reveal, and how denial-of-service attacks work.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-hierarchy-and-records/">DNS hierarchy and records</a><p>How the global DNS database is organised into zones, which servers answer for them and what each record type does.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#the-step-by-step-recursive-resolution-trace">The Step-by-Step Recursive Resolution Trace</a></li><li class="l3"><a href="#recursive-vs-iterative-queries">Recursive vs. Iterative Queries:</a></li><li class="l2"><a href="#host-level-resolution-architecture-on-linux">Host-Level Resolution Architecture on Linux</a></li><li class="l3"><a href="#etc-nsswitch-conf-name-service-switch">/etc/nsswitch.conf (Name Service Switch)</a></li><li class="l3"><a href="#systemd-resolved">systemd-resolved</a></li><li class="l3"><a href="#multicast-dns-mdns-rfc-6762">Multicast DNS (mDNS - RFC 6762)</a></li><li class="l2"><a href="#dns-attacks-cache-poisoning-and-the-kaminsky-exploit">DNS Attacks: Cache Poisoning and the Kaminsky Exploit</a></li><li class="l3"><a href="#the-kaminsky-attack-dan-kaminsky-2008">The Kaminsky Attack (Dan Kaminsky, 2008):</a></li><li class="l3"><a href="#the-defense-udp-source-port-randomization-rfc-5452">The Defense: UDP Source Port Randomization (RFC 5452)</a></li><li class="l2"><a href="#modern-security-dnssec-doh-and-dot">Modern Security: DNSSEC, DoH, and DoT</a></li><li class="l3"><a href="#dnssec-dns-security-extensions-rfc-4033">DNSSEC (DNS Security Extensions - RFC 4033)</a></li><li class="l3"><a href="#dns-over-https-doh-rfc-8484">DNS-over-HTTPS (DoH - RFC 8484)</a></li><li class="l3"><a href="#dns-over-tls-dot-rfc-7858">DNS-over-TLS (DoT - RFC 7858)</a></li><li class="l2"><a href="#security-protocol-profiles-compared">Security Protocol Profiles compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-captive-portal-deadlock-with-encrypted-dns">The Captive Portal Deadlock with Encrypted DNS</a></li><li class="l3"><a href="#split-horizon-dns-leaking-internal-hostnames">Split-Horizon DNS Leaking Internal Hostnames</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

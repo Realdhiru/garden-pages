@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intel Iris Xe Gaming and Gamescope Traps · garden</title>
+<meta name="description" content="Gamescope makes game windows vanish on Iris Xe under Wayland. Keep it off and fix HiDPI with two registry keys.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/gaming/hardware/intel-iris-xe-gaming-and-gamescope-traps/">
+<meta property="og:title" content="Intel Iris Xe Gaming and Gamescope Traps">
+<meta property="og:description" content="Gamescope makes game windows vanish on Iris Xe under Wayland. Keep it off and fix HiDPI with two registry keys.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/gaming/hardware/intel-iris-xe-gaming-and-gamescope-traps/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/gaming/">Linux gaming</a><i>/</i><a href="/docs/gaming/hardware/">Hardware and drivers</a><i>/</i><span>Intel Iris Xe Gaming and Gamescope Traps</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>3 min read</span></div><h1>Intel Iris Xe Gaming and Gamescope Traps</h1><p class="lede">Gamescope makes game windows vanish on Iris Xe under Wayland. Keep it off and fix HiDPI with two registry keys.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/intel/">intel</a><a href="/tags/iris-xe/">iris-xe</a><a href="/tags/gamescope/">gamescope</a><a href="/tags/hidpi/">hidpi</a><a href="/tags/oled/">oled</a><a href="/tags/wayland/">wayland</a></span></div></header>
+<div class="prose"><p>An Iris Xe iGPU (<code>8086:a7a0</code>) driving a 2880x1620 120 Hz OLED limits what games can do. Gamescope and display scaling are the two places where this goes wrong.</p>
+<h2 id="hardware">Hardware</h2>
+<ul>
+<li>CPU: Intel Core i5-13500H (Raptor Lake, 12 cores, 16 threads)</li>
+<li>iGPU: Iris Xe, 96 execution units, <code>i915</code> driver with Mesa Iris</li>
+<li>Panel: 2880x1620 at 120 Hz</li>
+<li>Compositor: Hyprland on the Aquamarine DRM backend</li>
+<li>Scale: 2.0, so the logical resolution is 1440x810</li>
+</ul>
+<h2 id="what-goes-wrong">What goes wrong</h2>
+<ol>
+<li><strong>The window disappears.</strong> With Gamescope on Wayland, the app shows its splash for one or two seconds and then vanishes. <code>gamescope</code> and the game both stay in <code>TASK_RUNNING</code>, but the Wayland subsurface is unmapped for good.</li>
+<li><strong>The session crashes to a TTY.</strong> Switching resolution quickly, or thrashing framebuffers inside Gamescope, exhausts the Intel GPU ring buffer (<code>rcs0</code>). Aquamarine hits a DRM page-flip assertion and the whole desktop session dies.</li>
+<li><strong><code>winecfg</code> DPI does nothing.</strong> Some professional apps, such as TouchDesigner, ignore the <code>winecfg</code> scaling slider and read the registry keys directly.</li>
+</ol>
+<h2 id="why-gamescope-fails-here">Why Gamescope fails here</h2>
+<p>Gamescope runs a nested compositor inside your session:</p>
+<pre class="code"><code>application -&gt; Gamescope -&gt; Hyprland -&gt; DRM/KMS
+</code></pre>
+<ul>
+<li><strong>Modifier mismatch.</strong> <code>i915</code> uses tiled buffer layouts (<code>I915_FORMAT_MOD_Y_TILED</code> and <code>Yf_TILED</code>). Gamescope's nested buffers often ask for linear or incompatible modifiers, and Mesa fails to create the surface.</li>
+<li><strong>Full-viewport damage.</strong> Gamescope makes the host compositor treat the whole 2.8K viewport as live damage. The iGPU runs out of fill rate and frame rate drops by about half.</li>
+<li><strong>Rule.</strong> Set <code>gamescope: false</code> for every Proton app on this machine. The only exception is a tiny legacy 32-bit pixel-art game.</li>
+</ul>
+<h2 id="hidpi-scaling-with-registry-keys">HiDPI scaling with registry keys</h2>
+<p>At scale 2, Windows apps run at the default 96 DPI and look tiny. Set Wine's DPI to 192 (<code>0xc0</code>) in two places:</p>
+<ol>
+<li><code>HKCU\Software\Wine\Fonts</code>: <code>&quot;LogPixels&quot; = dword:000000c0</code></li>
+<li><code>HKCC\Software\Fonts</code>: <code>&quot;LogPixels&quot; = dword:000000c0</code></li>
+</ol>
+<p>See <a href="/docs/gaming/wine-proton/nixos-wine-and-proton-mechanics/" class="wikilink">NixOS Wine and Proton Mechanics</a> for how to edit <code>user.reg</code> from a script.</p>
+<h2 id="rendering-paths-compared">Rendering paths compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Path</th>
+<th style="text-align:left">Stability</th>
+<th style="text-align:left">Latency</th>
+<th style="text-align:left">GPU cost</th>
+<th style="text-align:left">Scaling quality</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">Native Proton, <code>gamescope: false</code></td>
+<td style="text-align:left">Stable</td>
+<td style="text-align:left">Low</td>
+<td style="text-align:left">Low, direct DRM</td>
+<td style="text-align:left">Sharp, via the 192 DPI keys</td>
+</tr>
+<tr>
+<td style="text-align:left">Gamescope nested compositor</td>
+<td style="text-align:left">Crashes</td>
+<td style="text-align:left">High</td>
+<td style="text-align:left">High, composited twice</td>
+<td style="text-align:left">Stretched or black screen</td>
+</tr>
+<tr>
+<td style="text-align:left">XWayland bilinear upscale</td>
+<td style="text-align:left">Moderate</td>
+<td style="text-align:left">Low</td>
+<td style="text-align:left">Low</td>
+<td style="text-align:left">Blurry</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="invisible-window-process-still-running">Invisible window, process still running</h3>
+<ul>
+<li><strong>Symptom</strong>: the splash appears, the window vanishes, CPU sits near 15% and audio keeps playing.</li>
+<li><strong>Cause</strong>: <code>gamescope: true</code> is still set in the Lutris YAML, and the nested display server could not attach its surface to Hyprland.</li>
+<li><strong>Fix</strong>: set <code>gamescope: false</code> and kill the leftover processes.<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">pkill</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -f</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "[g]amescope"</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h3 id="gpu-lockup-under-load-on-battery">GPU lockup under load on battery</h3>
+<ul>
+<li><strong>Symptom</strong>: a heavy game freezes the screen, the mouse stops for about ten seconds, then Hyprland restarts.</li>
+<li><strong>Cause</strong>: the iGPU hit its power ceiling at full load on battery. A short voltage drop timed out the GPU command queue.</li>
+<li><strong>Fix</strong>: make sure TLP uses the <code>balanced</code> or <code>performance</code> platform profile, and do not play background browser video while gaming.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/gaming/wine-proton/nixos-wine-and-proton-mechanics/" class="wikilink">NixOS Wine and Proton Mechanics</a></li>
+<li><a href="/docs/gaming/wine-proton/lutris-integration-and-database-schema/" class="wikilink">Lutris Integration and Database Schema</a></li>
+<li><a href="/docs/nix/desktop/linux-graphics-stack-drm-and-kms/" class="wikilink">Linux graphics stack, DRM and KMS</a></li>
+<li><a href="/docs/gaming/" class="wikilink">Linux gaming</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/desktop/x11-wayland-and-hidpi-scaling/">X11, Wayland and HiDPI scaling</a><p>Why X11 looks blurry on a high-resolution laptop screen, how XWayland makes it worse, and how to run Chromium and Electron apps natively on Wayland.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/desktop/wayland-architecture/">Wayland architecture</a><p>Wayland is a protocol, not a server. This explains how compositors, clients and the kernel fit together.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/nixos-desktop/power-and-battery-tuning/">Power and Battery Tuning</a><p>Why capping the CPU on battery made the laptop slower and hungrier, and how race-to-sleep fixed it.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-seedling" title="Seedling"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M12 15c0-2-1.5-4-5-4 0 2.5 1.5 4 5 4z"/></svg></span><div><a href="/docs/gaming/">Linux gaming</a><p>Running Windows games and tools on NixOS with Wine, Proton and Lutris, and the Intel graphics problems that come with it.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/gaming/wine-proton/lutris-integration-and-database-schema/">Lutris Integration and Database Schema</a><p>Lutris reads games from pga.db plus one YAML file each. Writing only one of them leaves the game invisible.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/gaming/wine-proton/nixos-wine-and-proton-mechanics/">NixOS Wine and Proton Mechanics</a><p>Wine and Proton runners cannot start on NixOS directly. Run them through umu-run and edit prefix registries with the wineserver stopped.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#hardware">Hardware</a></li><li class="l2"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#why-gamescope-fails-here">Why Gamescope fails here</a></li><li class="l2"><a href="#hidpi-scaling-with-registry-keys">HiDPI scaling with registry keys</a></li><li class="l2"><a href="#rendering-paths-compared">Rendering paths compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#invisible-window-process-still-running">Invisible window, process still running</a></li><li class="l3"><a href="#gpu-lockup-under-load-on-battery">GPU lockup under load on battery</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 114 63 100 60 74"/><g class="leaves"><ellipse cx="49.8" cy="123.8" rx="12" ry="5.0" transform="rotate(28 49.8 123.8)"/><ellipse cx="71.9" cy="107.1" rx="14" ry="5.9" transform="rotate(-28 71.9 107.1)"/><ellipse cx="46.4" cy="90.4" rx="16" ry="6.7" transform="rotate(28 46.4 90.4)"/><ellipse cx="70.2" cy="77.8" rx="12" ry="5.0" transform="rotate(-28 70.2 77.8)"/></g><ellipse class="bud" cx="60" cy="66" rx="6" ry="10"/></g></svg><p><b>Budding</b>Taking shape.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

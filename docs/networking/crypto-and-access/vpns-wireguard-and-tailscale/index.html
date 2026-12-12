@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VPNs, WireGuard and Tailscale · garden</title>
+<meta name="description" content="How VPNs and encrypted meshes connect machines across untrusted networks, with WireGuard and Tailscale as examples.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/crypto-and-access/vpns-wireguard-and-tailscale/">
+<meta property="og:title" content="VPNs, WireGuard and Tailscale">
+<meta property="og:description" content="How VPNs and encrypted meshes connect machines across untrusted networks, with WireGuard and Tailscale as examples.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/crypto-and-access/vpns-wireguard-and-tailscale/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><a href="/docs/networking/crypto-and-access/">Cryptography and remote access</a><i>/</i><span>VPNs, WireGuard and Tailscale</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>11 min read</span></div><h1>VPNs, WireGuard and Tailscale</h1><p class="lede">How VPNs and encrypted meshes connect machines across untrusted networks, with WireGuard and Tailscale as examples.</p><div class="meta"><span>Tended 11 Dec 2026</span></div></header>
+<div class="prose"><h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<p>When systems communicate across untrusted public networks or dispersed geographic regions, organizations require secure private interconnectivity. Naive approaches rely either on exposing individual private application ports directly to the public internet, configuring perimeter-based legacy VPNs (such as PPTP or unhardened OpenVPN), or deploying commercial &quot;privacy&quot; VPNs with unrealistic expectations of anonymity.</p>
+<p>Legacy and naive remote access architectures suffer from structural failure modes:</p>
+<ol>
+<li><strong>Public Port Proliferation and Zero-Day Exposure</strong>: Opening services (SSH, RDP, internal web dashboards, databases) directly to the public internet via port forwarding exposes every software daemon to continuous remote exploitation, automated credential stuffing, and zero-day memory corruption attacks.</li>
+<li><strong>Userspace Context-Switching Bottlenecks</strong>: Legacy VPN daemons (such as OpenVPN) operate entirely in userspace using virtual <code>tun</code> or <code>tap</code> character devices. For every packet forwarded through the tunnel, the operating system kernel must perform multiple memory copies and context switches between kernel space and userspace (Socket <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span> Kernel <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span> Userspace OpenVPN process <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span> Kernel <code>tun0</code> <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span> Routing stack). This architecture saturates CPU cores and introduces high latency at gigabit throughput.</li>
+<li><strong>Massive Codebase Attack Surface</strong>: Implementations such as OpenVPN and IPsec suites (StrongSwan) contain between 100,000 and 400,000 lines of code, complex cryptographic negotiation state machines, and legacy cipher negotiation. This vast footprint historically generated critical vulnerabilities (Heartbleed, buffer overflows, memory corruption in certificate parsers).</li>
+<li><strong>Hub-and-Spoke Traffic Tromboning</strong>: Traditional corporate VPNs funnel all remote node traffic through a centralized concentrator gateway. When two branch offices or two remote nodes communicate, traffic routes from Node A <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span> Central Gateway <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span> Node B. This creates high egress bandwidth bills, doubled network latency, and a single point of failure.</li>
+<li><strong>Commercial VPN Privacy Fallacies</strong>: Naive users assume commercial consumer VPNs provide absolute anonymity. In reality, a commercial VPN simply shifts trust from the local ISP to the VPN hosting provider. The VPN provider has full visibility into unencrypted traffic, DNS requests, and connection metadata, and remains subject to legal subpoenas, infrastructure logging, and data broker monetization.</li>
+</ol>
+<p>Modern network engineering solves these challenges using kernel-native modern protocols (WireGuard) and decentralized peer-to-peer mesh overlay networks (Tailscale/Headscale) with zero-configuration NAT traversal.</p>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                      VPN TRAFFIC ENCAPSULATION MECHANISM                    |
++-----------------------------------------------------------------------------+
+
+[ Application Data Packet (Internal Overlay Subnet) ]
++----------------------+----------------------+-------------------------------+
+| Inner IP Header      | TCP / UDP Header     | Payload Data (e.g. HTTP/SSH)  |
+| Src: 10.100.0.2      | SrcPort: 54321       | &quot;GET /api/v1/metrics&quot;         |
+| Dst: 10.100.0.1      | DstPort: 80          |                               |
++----------------------+----------------------+-------------------------------+
+                                 |
+                                 | WireGuard Engine Encapsulation &amp; AEAD Encryption
+                                 v
+[ Physical Network Packet (Underlay Public Internet) ]
++----------------------+----------------------+-------------------------------+
+| Outer IP Header      | WireGuard UDP Header | Encrypted WireGuard Payload   |
+| Src: 203.0.113.50    | DstPort: 51820       | (Inner IP Header + TCP + Data |
+| Dst: 198.51.100.1    | [Type=4, Nonce, Tag] |  Encrypted with ChaCha20Poly) |
++----------------------+----------------------+-------------------------------+
+</code></pre>
+<h2 id="how-it-works">How it works</h2>
+<h3 id="virtual-network-interfaces-tun-vs-tap">Virtual Network Interfaces (<code>tun</code> vs <code>tap</code>)</h3>
+<p>A Virtual Private Network creates a virtual software network interface managed by the operating system kernel:</p>
+<ul>
+<li><strong><code>tun</code> (Network Tunnel, Layer 3)</strong>: Operates at the IP packet level. Transmits raw IPv4 and IPv6 datagrams without Ethernet headers. Used by WireGuard, OpenVPN (tun mode), and Tailscale. Provides minimal encapsulation overhead and optimal routing performance.</li>
+<li><strong><code>tap</code> (Network Tap, Layer 2)</strong>: Operates at the Ethernet frame level. Emulates a physical network switch port, encapsulating raw Ethernet frames (including MAC addresses, ARP, and broadcast traffic). Required only for non-IP protocols (such as IPX) or bridged LAN emulation. Introduces higher encapsulation overhead.</li>
+</ul>
+<h3 id="vpn-technology-architecture-comparison">VPN Technology Architecture Comparison</h3>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                    VPN PROTOCOL ARCHITECTURE COMPARISON                     |
++-----------------------------------------------------------------------------+
+
+1. WireGuard (RFC 8439 / Modern Standard)
+   - Codebase: ~4,000 lines of clean C (Built directly into Linux Kernel 5.6+).
+   - Cryptographic Suite: Noise Protocol Framework, Curve25519, ChaCha20-Poly1305, 
+     BLAKE2s, SipHash24. Fixed, modern crypto (Zero cipher agility / no negotiation).
+   - Execution Model: Pure Kernel Space (`drivers/net/wireguard/`). Zero context-switch 
+     overhead. Near-line-rate gigabit throughput with sub-millisecond overhead.
+   - Stealth / Silence: Emits zero packets when idle. Does not respond to unauthenticated 
+     UDP packets or port scans (Completely silent and invisible to attackers).
+
+2. OpenVPN (Legacy Standard)
+   - Codebase: ~120,000+ lines of C.
+   - Cryptographic Suite: OpenSSL / mbedTLS library integration. Negotiates ciphers, 
+     digests, and certificates dynamically.
+   - Execution Model: Userspace daemon reading/writing to `/dev/net/tun`. High context 
+     switching and memory copy costs.
+   - Transport: Configurable over TCP or UDP. Subject to TCP-over-TCP meltdown.
+
+3. IPsec / IKEv2 (Enterprise Legacy)
+   - Codebase: Hundreds of thousands of lines across complex RFC specifications.
+   - Complexity: Intricate policy databases (SPD, SAD), multi-phase negotiation.
+   - Hardware Support: Supported in enterprise ASIC hardware routers; difficult to debug.
+</code></pre>
+<h3 id="wireguard-deep-dive-cryptokey-routing-and-configuration">WireGuard Deep Dive: Cryptokey Routing and Configuration</h3>
+<p>WireGuard introduces <strong>Cryptokey Routing</strong>, an architecture that maps public cryptographic keys directly to authorized internal IP addresses. A WireGuard virtual interface behaves like an ordinary physical interface, but internal routing decisions consult a cryptographic lookup table:</p>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                     WIREGUARD CRYPTOKEY ROUTING TABLE                       |
++-----------------------------------------------------------------------------+
+
+Kernel WireGuard Interface: `wg0` (Assigned IP: 10.0.0.1/24)
+
+  Peer Public Key (Curve25519)       AllowedIPs (Routing &amp; Filter Mask)   Physical Endpoint
+  ---------------------------------  -----------------------------------  ------------------
+  xTIBA5rQghAA5Tz5NjlHsPq/X8...      10.0.0.2/32                          198.51.100.45:51820
+  mQ2Yy9X9HkWsXp2Qe5g6H7j8...      10.0.0.3/32, 192.168.10.0/24         203.0.113.88:51820
+  k8Lm4Q3P9v8...                     0.0.0.0/0 (Default Gateway Peer)     192.0.2.1:51820
+
+Egress Logic:
+  1. Operating system routes an IP packet destined for 10.0.0.2 out through interface `wg0`.
+  2. `wg0` looks up 10.0.0.2 in its Cryptokey Routing table and matches Peer 1.
+  3. `wg0` encrypts the packet using Peer 1's shared session secret (ChaCha20-Poly1305).
+  4. Encapsulates ciphertext in UDP and sends to physical endpoint `198.51.100.45:51820`.
+
+Ingress Logic:
+  1. WireGuard receives UDP packet on port 51820 from `198.51.100.45`.
+  2. Authenticates and decrypts packet using symmetric key associated with Peer 1.
+  3. Verifies that decrypted inner IP source address is strictly within Peer 1's `AllowedIPs` (10.0.0.2/32).
+  4. If matched, injects packet into Linux kernel network stack as legitimate traffic from `wg0`.
+  5. If inner IP does NOT match `AllowedIPs`, the packet is silently dropped (Anti-spoofing enforcement).
+</code></pre>
+<h4 id="wireguard-interface-configuration-etc-wireguard-wg0-conf">WireGuard Interface Configuration (<code>/etc/wireguard/wg0.conf</code>)</h4>
+<pre data-lang="ini" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Server Configuration (/etc/wireguard/wg0.conf)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">[Interface]</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">Address</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = 10.0.0.1/24, fd42:42:42::1/64</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">ListenPort</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = 51820</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">PrivateKey</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = &#x3C;Server_Private_Key_Base64></span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">SaveConfig</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = false</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Enable IPv4 forwarding and NAT egress via iptables/nftables</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">PostUp</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = iptables -A FORWARD -i wg0 -j ACCEPT</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">; iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">PostDown</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = iptables -D FORWARD -i wg0 -j ACCEPT</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">; iptables -t nat -D POSTROUTING -o eth0 -j MASQUERADE</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Client Peer 1 (Remote Laptop)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">[Peer]</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">PublicKey</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = &#x3C;Laptop_Public_Key_Base64></span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">AllowedIPs</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = 10.0.0.2/32, fd42:42:42::2/128</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Client Peer 2 (Remote Phone)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">[Peer]</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">PublicKey</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = &#x3C;Phone_Public_Key_Base64></span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">AllowedIPs</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = 10.0.0.3/32, fd42:42:42::3/128</span></span>
+<span class="line"></span></code></pre><pre data-lang="ini" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Client Configuration (Laptop: /etc/wireguard/wg0.conf)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">[Interface]</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">Address</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = 10.0.0.2/24, fd42:42:42::2/64</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">PrivateKey</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = &#x3C;Laptop_Private_Key_Base64></span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">DNS</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = 1.1.1.1, 10.0.0.1</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">[Peer]</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">PublicKey</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = &#x3C;Server_Public_Key_Base64></span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Route all traffic through VPN (Full Tunnel)</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">AllowedIPs</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = 0.0.0.0/0, ::/0</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">Endpoint</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = vpn.company.com:51820</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">PersistentKeepalive</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = 25</span></span>
+<span class="line"></span></code></pre><h3 id="handshake-and-timer-mechanics">Handshake and Timer Mechanics</h3>
+<ul>
+<li><strong>1-RTT Handshake</strong>: WireGuard executes an ephemeral Diffie-Hellman handshake using the Noise IK pattern in a single round trip (Initiator sends <code>Type 1</code> message with ephemeral share and encrypted static key; Responder replies with <code>Type 2</code> message containing ephemeral share and MAC).</li>
+<li><strong>Stealth Silence</strong>: If an incoming UDP packet has an invalid MAC or cannot be decrypted by a known peer public key, WireGuard drops it with zero CPU cost and zero return response. Port scanners scanning UDP 51820 report the port as <code>closed</code> or <code>filtered</code>.</li>
+<li><strong>Seamless Roaming</strong>: If a mobile client moves from home Wi-Fi (<code>192.168.1.50</code>) to cellular LTE (<code>172.56.21.9</code>), the client transmits an encrypted packet from its new physical IP. WireGuard verifies the cryptographic authentication tag, updates the peer's physical <code>Endpoint</code> address dynamically in kernel memory, and routes return packets to the new cellular IP without dropping the connection or stalling the TCP stream.</li>
+<li><strong><code>PersistentKeepalive = 25</code></strong>: Firewalls and stateful NAT routers purge state entries after 30 to 60 seconds of silence. Setting keepalive to 25 sends an empty authenticated UDP packet every 25 seconds, ensuring NAT state mappings remain open for inbound traffic.</li>
+</ul>
+<h3 id="mesh-vpns-and-overlay-networks-tailscale-and-headscale">Mesh VPNs and Overlay Networks (Tailscale &amp; Headscale)</h3>
+<p>While WireGuard excels at point-to-point and star topologies, configuring a full mesh between <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span> nodes requires <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mfrac><mrow><mi>N</mi><mo stretchy="false">(</mo><mi>N</mi><mo>−</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><mn>2</mn></mfrac></mrow><annotation encoding="application/x-tex">\frac{N(N-1)}{2}</annotation></semantics></math></span> manual peer connections. Mesh overlay networks automate this using a decoupled control plane and data plane:</p>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                       TAILSCALE MESH OVERLAY ARCHITECTURE                   |
++-----------------------------------------------------------------------------+
+
+                    +------------------------------------+
+                    |   Control Plane (Coordination)     |
+                    |   Tailscale SaaS / Self-Hosted     |
+                    |   Headscale Controller             |
+                    +------------------------------------+
+                         /          |          \
+      Key &amp; Node Sync   /           |           \   Key &amp; Node Sync
+      (HTTPS / JSON)   /            |            \  (HTTPS / JSON)
+                      v             v             v
+                +----------+  P2P Direct   +----------+
+                |  Node A  |&lt;=============&gt;|  Node B  |
+                | (NixOS)  |  (WireGuard)  | (Laptop) |
+                +----------+               +----------+
+                      \                         /
+                       \   NAT Traversal Fails / (Symmetric NAT)
+                        v                     v
+                    +-----------------------------+
+                    |      DERP Relay Server      |
+                    |   Encrypted Packet Fallback |
+                    +-----------------------------+
+</code></pre>
+<ol>
+<li><strong>Control Plane vs Data Plane Separation</strong>:
+<ul>
+<li><strong>Control Plane (Tailscale / Headscale)</strong>: Authenticates node identities (via OIDC/SAML), distributes public keys, assigns stable internal IP addresses (<code>100.64.0.0/10</code> CGNAT range), and distributes firewall ACLs. The control plane <strong>never</strong> sees or decrypts private payload data.</li>
+<li><strong>Data Plane (Direct WireGuard Mesh)</strong>: Nodes establish direct peer-to-peer WireGuard tunnels over UDP. All traffic is end-to-end encrypted between endpoints.</li>
+</ul>
+</li>
+<li><strong>Automated NAT Traversal (Disco &amp; STUN)</strong>:
+<ul>
+<li>Uses STUN (Session Traversal Utilities for NAT) to discover public reflexive endpoints.</li>
+<li>Executes UDP hole punching: both peers simultaneously transmit UDP packets to each other's public endpoints, establishing bidirectional NAT mapping states.</li>
+<li>Uses UPnP / NAT-PMP port mapping when supported by local routers.</li>
+</ul>
+</li>
+<li><strong>DERP (Designated Encrypted Relay for Packets)</strong>:
+<ul>
+<li>When hard symmetric NAT or restrictive corporate firewalls prevent direct UDP hole punching, nodes automatically fall back to relaying traffic through DERP servers over TCP port 443 (disguised as HTTPS).</li>
+<li>Traffic routed through DERP is end-to-end encrypted under WireGuard keys; the DERP server cannot inspect or alter the payload.</li>
+</ul>
+</li>
+<li><strong>MagicDNS</strong>: Automatically registers node hostnames (e.g., <code>workstation.domain.ts.net</code>), resolving hostnames to 100.x overlay IP addresses without manual DNS maintenance.</li>
+</ol>
+<h4 id="declarative-tailscale-on-nixos">Declarative Tailscale on NixOS</h4>
+<p>NixOS provides native declarative integration for Tailscale:</p>
+<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># /etc/nixos/configuration.nix</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{ config</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">,</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> pkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">,</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> ... </span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}:</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  # Enable Tailscale daemon</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  services</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">tailscale</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">enable</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  # Allow Tailscale interface and UDP port in firewall</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  networking</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">firewall</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">trustedInterfaces</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"tailscale0"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ];</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  networking</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">firewall</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">allowedUDPPorts</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">config</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">services</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">tailscale</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">port</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ];</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  # Optional: Enable routing features (Exit Node / Subnet Router)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  boot</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">kernel</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sysctl</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">    "net.ipv4.ip_forward"</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">    "net.ipv6.conf.all.forwarding"</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  };</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span>
+<span class="line"></span></code></pre><h2 id="trade-offs">Trade-offs</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Dimension</th>
+<th style="text-align:left">WireGuard (Kernel Native)</th>
+<th style="text-align:left">OpenVPN (Userspace Daemon)</th>
+<th style="text-align:left">Tailscale / Headscale Mesh</th>
+<th style="text-align:left">Commercial Consumer VPN</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Throughput / Latency</strong></td>
+<td style="text-align:left">Line rate (Fastest; &gt;95% raw line speed; sub-ms latency)</td>
+<td style="text-align:left">Moderate (Limited by userspace context switching)</td>
+<td style="text-align:left">Line rate on direct P2P; reduced when relayed through DERP</td>
+<td style="text-align:left">Variable (Throttled by shared commercial server load)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Configuration Model</strong></td>
+<td style="text-align:left">Manual static keys and endpoints</td>
+<td style="text-align:left">Complex PKI CA certs, TLS profiles, server config</td>
+<td style="text-align:left">Zero-configuration (Automated identity and key distribution)</td>
+<td style="text-align:left">Single-click desktop client app</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Topology</strong></td>
+<td style="text-align:left">Point-to-Point / Hub-and-Spoke</td>
+<td style="text-align:left">Hub-and-Spoke (Central concentrator)</td>
+<td style="text-align:left">Full Peer-to-Peer Mesh (Direct node-to-node)</td>
+<td style="text-align:left">Hub-and-Spoke to commercial exit nodes</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>NAT Traversal</strong></td>
+<td style="text-align:left">Manual port forwarding required on at least one peer</td>
+<td style="text-align:left">Manual port forwarding required on server</td>
+<td style="text-align:left">Fully automated UDP hole punching + DERP fallback</td>
+<td style="text-align:left">Outbound connection only (No inbound traversal needed)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Attack Surface</strong></td>
+<td style="text-align:left">Minimal (~4,000 lines of audited kernel code)</td>
+<td style="text-align:left">High (&gt;120,000 lines + OpenSSL dependency)</td>
+<td style="text-align:left">Low on data plane (WireGuard core); Go daemon on control plane</td>
+<td style="text-align:left">Proprietary closed-source client wrappers</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Privacy Scope</strong></td>
+<td style="text-align:left">Private network extension (Zero ISP leakage of payload)</td>
+<td style="text-align:left">Private network extension</td>
+<td style="text-align:left">Private network extension</td>
+<td style="text-align:left">Shifts ISP tracking to commercial VPN provider</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="mtu-fragmentation-and-tcp-stalling-the-mss-clamping-trap">MTU Fragmentation and TCP Stalling (The MSS Clamping Trap)</h3>
+<ul>
+<li><strong>Trap</strong>: WireGuard adds a 32-byte header (20 bytes IPv4 + 8 bytes UDP + 4 bytes WireGuard). On standard 1500-byte Ethernet interfaces, the maximum tunnel MTU is <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1500</mn><mo>−</mo><mn>32</mn><mo>−</mo><mn>48</mn><mo>=</mo><mn>1420</mn></mrow><annotation encoding="application/x-tex">1500 - 32 - 48 = 1420</annotation></semantics></math></span> bytes. If Path MTU Discovery (PMTUD) is broken by intermediate firewalls dropping ICMP Type 3 Code 4 packets (&quot;Fragmentation Needed&quot;), large TCP packets (such as TLS handshakes or large HTTP downloads) hang indefinitely while small packets (ping, SSH keystrokes) work normally.</li>
+<li><strong>Fix</strong>: Explicitly clamp the TCP Maximum Segment Size (MSS) to the Path MTU on the WireGuard interface using <code>iptables</code> or <code>nftables</code>:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># IPTABLES Rule:</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">iptables</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -t</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> mangle</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -A</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> FORWARD</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -p</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tcp</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --tcp-flags</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> SYN,RST</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> SYN</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -j</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> TCPMSS</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --clamp-mss-to-pmtu</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># NFTABLES Rule:</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">nft</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> add</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> rule</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> inet</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> filter</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> forward</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tcp</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> flags</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> syn</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tcp</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> option</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> maxseg</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> size</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> set</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> rt</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> mtu</span></span>
+<span class="line"></span></code></pre>Set <code>MTU = 1420</code> (or <code>1280</code> for guaranteed IPv6 compatibility) in the <code>[Interface]</code> section of <code>wg0.conf</code>.</li>
+</ul>
+<h3 id="tailscale-derp-relay-latency-degradation">Tailscale DERP Relay Latency Degradation</h3>
+<ul>
+<li><strong>Trap</strong>: Two local nodes sitting on the same corporate Wi-Fi communicate over Tailscale, but ping times show 150ms instead of 1ms. Running <code>tailscale status</code> reveals <code>relay &quot;lax&quot;</code>, indicating traffic is relaying through a remote DERP server in Los Angeles because local Wi-Fi client isolation or firewall settings blocked UDP broadcast and direct STUN hole punching.</li>
+<li><strong>Fix</strong>: Inspect the connection path using:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">tailscale</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ping</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> &#x3C;</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">target-nod</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">e</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">></span></span>
+<span class="line"></span></code></pre>If relaying occurs, ensure local firewalls permit outbound UDP traffic on Tailscale's listening port (default <code>41641</code>), disable enterprise client isolation on the access point, or host a private local DERP relay node inside the internal subnet.</li>
+</ul>
+<h3 id="ip-routing-loops-with-allowedips-0-0-0-0-0">IP Routing Loops with <code>AllowedIPs = 0.0.0.0/0</code></h3>
+<ul>
+<li><strong>Trap</strong>: Setting <code>AllowedIPs = 0.0.0.0/0</code> on a WireGuard client without routing table marks causes the physical WireGuard UDP packets destined for the remote server endpoint to be routed into the <code>wg0</code> interface itself, generating an immediate infinite routing loop that locks up network connectivity.</li>
+<li><strong>Fix</strong>: Use <code>wg-quick</code>, which automatically creates firewall routing marks (<code>fwmark</code>) and policy routing rules:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># wg-quick automatically generates:</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ip</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> rule</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> add</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> not</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> fwmark</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 51820</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> table</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 51820</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ip</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> route</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> add</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> default</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> dev</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> wg0</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> table</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 51820</span></span>
+<span class="line"></span></code></pre>Traffic with mark <code>51820</code> (the encrypted outer UDP packets) bypasses the tunnel route and exits via the physical gateway.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><strong>Parent Hub</strong>: <a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><strong>Reference Directory</strong>: <a href="/docs/networking/networking-glossary-and-reference/" class="wikilink">Networking glossary and reference</a></li>
+<li><strong>Remote Access Alternative</strong>: <a href="/docs/networking/crypto-and-access/ssh-and-hardened-remote-access/" class="wikilink">SSH and hardened remote access</a></li>
+<li><strong>Packet Routing &amp; MTU Primitives</strong>: <a href="/docs/networking/routing/routing-gateways-and-mtu/" class="wikilink">Routing, gateways and MTU</a></li>
+<li><strong>NAT Mechanics</strong>: <a href="/docs/networking/routing/nat-pat-and-cgnat/" class="wikilink">NAT, PAT and CGNAT</a></li>
+<li><strong>Declarative NixOS Configuration</strong>: <a href="/docs/networking/administration/declarative-networking-on-nixos/" class="wikilink">Declarative networking on NixOS</a></li>
+<li><strong>Laboratory Project 6</strong>: <a href="/docs/networking/troubleshooting/hands-on-labs-1-to-8/" class="wikilink">Hands-on labs 1 to 8</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/crypto-and-access/cryptography-tls-and-pki/">Cryptography, TLS and PKI</a><p>Symmetric and public-key cryptography, the TLS handshake and how certificates establish trust.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/administration/declarative-networking-on-nixos/">Declarative networking on NixOS</a><p>Configuring network state in NixOS, and how to avoid locking yourself out of a remote machine.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-resolution-caching-and-security/">DNS resolution, caching and security</a><p>How a lookup is resolved step by step, where it is cached, and how DNS is attacked and protected.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/troubleshooting/hands-on-labs-1-to-8/">Hands-on labs 1 to 8</a><p>Eight practical exercises, from inspecting a local socket to capturing packets with tcpdump, with every command.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/ip-privacy-geolocation-and-ddos/">IP privacy, geolocation and DDoS</a><p>What a public IP address does and does not reveal, and how denial-of-service attacks work.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/routing/nat-pat-and-cgnat/">NAT, PAT and CGNAT</a><p>How address translation lets many devices share one public address, and why it makes peer-to-peer connections hard.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/firewalls/port-forwarding-reverse-proxies-and-tunnels/">Port forwarding, reverse proxies and tunnels</a><p>Three ways to expose a service beyond your LAN, and the risks and failure modes of each.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/crypto-and-access/ssh-and-hardened-remote-access/">SSH and hardened remote access</a><p>How SSH works, how to manage keys, and the server settings that make remote administration safe.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l2"><a href="#how-it-works">How it works</a></li><li class="l3"><a href="#virtual-network-interfaces-tun-vs-tap">Virtual Network Interfaces (tun vs tap)</a></li><li class="l3"><a href="#vpn-technology-architecture-comparison">VPN Technology Architecture Comparison</a></li><li class="l3"><a href="#wireguard-deep-dive-cryptokey-routing-and-configuration">WireGuard Deep Dive: Cryptokey Routing and Configuration</a></li><li class="l3"><a href="#handshake-and-timer-mechanics">Handshake and Timer Mechanics</a></li><li class="l3"><a href="#mesh-vpns-and-overlay-networks-tailscale-and-headscale">Mesh VPNs and Overlay Networks (Tailscale &amp; Headscale)</a></li><li class="l2"><a href="#trade-offs">Trade-offs</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#mtu-fragmentation-and-tcp-stalling-the-mss-clamping-trap">MTU Fragmentation and TCP Stalling (The MSS Clamping Trap)</a></li><li class="l3"><a href="#tailscale-derp-relay-latency-degradation">Tailscale DERP Relay Latency Degradation</a></li><li class="l3"><a href="#ip-routing-loops-with-allowedips-0-0-0-0-0">IP Routing Loops with AllowedIPs = 0.0.0.0/0</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nix trade-offs and limits · garden</title>
+<meta name="description" content="What Nix does not give you, where it costs more than other tools and what it cannot control.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/fundamentals/nix-trade-offs-and-limits/">
+<meta property="og:title" content="Nix trade-offs and limits">
+<meta property="og:description" content="What Nix does not give you, where it costs more than other tools and what it cannot control.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/fundamentals/nix-trade-offs-and-limits/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/fundamentals/">Nix fundamentals</a><i>/</i><span>Nix trade-offs and limits</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>4 min read</span></div><h1>Nix trade-offs and limits</h1><p class="lede">What Nix does not give you, where it costs more than other tools and what it cannot control.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/nix/">nix</a><a href="/tags/tradeoffs/">tradeoffs</a><a href="/tags/comparisons/">comparisons</a><a href="/tags/systems-engineering/">systems-engineering</a><a href="/tags/limitations/">limitations</a></span></div></header>
+<div class="prose"><p>Nix provides unprecedented reproducibility and transactional rollbacks, but it is not a silver bullet for every engineering domain. Adopting Nix introduces domain-specific costs, distinct cognitive hurdles, and clear technical boundaries regarding what Nix can and cannot control.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Enthusiasts often believe NixOS eliminates all operational bugs, guarantees bit-identical execution on arbitrary hardware, and replaces all other tooling (containers, Terraform, Ansible).</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>The Mutable State Confusion</strong>: Assuming a NixOS rollback restores deleted database records or resets user documents. Nix versions the <strong>software environment and system configuration</strong>; it does not version mutable application state in <code>/var/lib</code> or <code>/home</code>.</li>
+<li><strong>Proprietary Binary Execution Shock</strong>: Downloading a pre-compiled Linux binary (e.g. an x86_64 binary from a vendor website) and finding that running <code>./binary</code> fails with <code>No such file or directory</code>, despite the file existing and having <code>chmod +x</code>.</li>
+<li><strong>The Developer Onboarding Wall</strong>: Forcing a software engineering team to adopt Nix development shells without adequate training. Developers struggle with lazy evaluation errors, unfamiliar packaging syntax, and difficulty integrating standard language tools (<code>npm install -g</code>, <code>pip install</code>).</li>
+</ol>
+<h2 id="what-nix-solves-vs-what-nix-does-not-solve">What Nix Solves vs. What Nix Does Not Solve</h2>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| Scope Under Nix Governance (Declarative &amp; Reproducible)                |
+| - Package dependency closures and dynamic link paths (DT_RUNPATH)       |
+| - System configuration files (/etc/ symlink forest)                     |
+| - Linux kernel version, patches, and initramfs modules                  |
+| - Systemd service definitions, timers, and socket units                 |
+| - Developer toolchains and compilation toolkits (devShells)             |
++-------------------------------------------------------------------------+
+                                    |
+          NON-NEGOTIABLE OPERATIONAL BOUNDARY
+                                    v
++-------------------------------------------------------------------------+
+| Scope Outside Nix Governance (Mutable &amp; Hardware-Bound)                 |
+| - Mutable database tables (PostgreSQL / SQLite data in /var/lib)        |
+| - User documents, browser sessions, and dotfiles outside Nix management |
+| - Physical hardware condition, battery chemistry, and silicon binning   |
+| - Motherboard UEFI firmware, ACPI table bugs, and vendor microcode      |
+| - Non-deterministic upstream build code (timestamps, network fetching)  |
++-------------------------------------------------------------------------+
+</code></pre>
+<h2 id="the-4-engineering-tradeoffs-of-the-nix-ecosystem">The 4 Engineering Tradeoffs of the Nix Ecosystem</h2>
+<h3 id="tradeoff-1-functional-reproducibility-vs-packaging-overhead">Tradeoff 1: Functional Reproducibility vs. Packaging Overhead</h3>
+<ul>
+<li><strong>The Benefit</strong>: Eliminates dependency hell, enables side-by-side version coexistence, and ensures atomic profile rollbacks.</li>
+<li><strong>The Cost</strong>: Any software not already in Nixpkgs must be packaged as a Nix derivation or wrapped in an FHS compatibility layer. You cannot simply <code>make install</code> a binary into <code>/usr/local/bin</code>.</li>
+</ul>
+<h3 id="tradeoff-2-immutable-store-vs-disk-storage-footprint">Tradeoff 2: Immutable Store vs. Disk Storage Footprint</h3>
+<ul>
+<li><strong>The Benefit</strong>: Retains multiple generations simultaneously, allowing instant rollback if a new kernel fails to boot.</li>
+<li><strong>The Cost</strong>: The <code>/nix/store</code> grows rapidly. Without regular garbage collection (<code>nix-collect-garbage</code>), a workstation can easily accumulate 100+ GiB of older package revisions.</li>
+</ul>
+<h3 id="tradeoff-3-pinned-dependency-tree-vs-rapid-upstream-releases">Tradeoff 3: Pinned Dependency Tree vs. Rapid Upstream Releases</h3>
+<ul>
+<li><strong>The Benefit</strong>: Systems never break unexpectedly from uncoordinated upstream rolling releases.</li>
+<li><strong>The Cost</strong>: Upstream zero-day security patches or package versions must either be backported via local overlays or wait for Nixpkgs Hydra continuous integration channels to advance.</li>
+</ul>
+<h3 id="tradeoff-4-declarative-os-vs-imperative-ad-hoc-experimentation">Tradeoff 4: Declarative OS vs. Imperative Ad-Hoc Experimentation</h3>
+<ul>
+<li><strong>The Benefit</strong>: The entire machine configuration can be checked into Git and restored onto a replacement laptop in 15 minutes.</li>
+<li><strong>The Cost</strong>: Rapidly testing a temporary kernel module or tweaking a single line in an <code>/etc/</code> config file requires updating <code>.nix</code> code and executing a full <code>nixos-rebuild switch</code>.</li>
+</ul>
+<h2 id="systems-tooling-roles-compared">Systems Tooling Roles compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Tool</th>
+<th style="text-align:left">Primary Entity Managed</th>
+<th style="text-align:left">Lifecycle Mechanism</th>
+<th style="text-align:left">Where it Complements Nix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Nix / NixOS</strong></td>
+<td style="text-align:left">Software closures &amp; OS generations</td>
+<td style="text-align:left">Functional build calculus</td>
+<td style="text-align:left">Builds deterministic rootfs and host environments</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Containers (OCI / Docker)</strong></td>
+<td style="text-align:left">Process execution sandboxes</td>
+<td style="text-align:left">Namespaces + Cgroups</td>
+<td style="text-align:left">Runs Nix-built images across non-NixOS Linux hosts</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Terraform / OpenTofu</strong></td>
+<td style="text-align:left">Cloud infrastructure &amp; networking</td>
+<td style="text-align:left">Cloud provider APIs</td>
+<td style="text-align:left">Provisions cloud VMs, VPCs, and storage disks</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Ansible</strong></td>
+<td style="text-align:left">Imperative task orchestration</td>
+<td style="text-align:left">SSH remote execution</td>
+<td style="text-align:left">Automates stateful data migrations and legacy servers</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="flake-lockfile-blind-trust">Flake Lockfile Blind Trust</h3>
+<ul>
+<li><strong>Symptom</strong>: A developer pins <code>nixpkgs</code> in <code>flake.lock</code> and assumes the system is permanently immune to security vulnerabilities.</li>
+<li><strong>Cause</strong>: Pinning provides <strong>reproducibility</strong>, not <strong>security maintenance</strong>. A pinned lockfile from 12 months ago builds the exact same binary, but that binary retains all unpatched CVE vulnerabilities present at that commit date.</li>
+<li><strong>Fix</strong>: Establish a regular, tested cadence for updating flake inputs: <code>nix flake update</code>.</li>
+</ul>
+<h3 id="garbage-collecting-the-running-system">Garbage Collecting the Running System</h3>
+<ul>
+<li><strong>Symptom</strong>: You execute a long compilation, delete old generations via <code>nix-collect-garbage -d</code>, and running desktop applications crash when opening file dialogs.</li>
+<li><strong>Cause</strong>: Running applications held references to older shared libraries in <code>/nix/store/</code> that were not registered as active GC roots. Garbage collection deleted the paths from disk while processes were still executing.</li>
+<li><strong>Rule</strong>: Never run aggressive garbage collection (<code>nix-collect-garbage -d</code>) while critical production workloads or interactive sessions are actively using uncommitted generations. Rebuild and reboot, then collect garbage.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/fundamentals/nix-mental-model/" class="wikilink">Nix Mental Model</a></li>
+<li><a href="/docs/nix/fundamentals/flakes-and-inputs/" class="wikilink">Flakes and Inputs</a></li>
+<li><a href="/docs/nix/linux/linux-foundations/" class="wikilink">Linux foundations</a></li>
+<li><a href="/docs/nix/nixos/nixos-modules/" class="wikilink">NixOS modules</a></li>
+<li><a href="/docs/nix/operations/generations-profiles-and-garbage-collection/" class="wikilink">Generations, profiles and garbage collection</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/build-dynamism-ifd-and-incremental-compilation/">Build Dynamism, IFD, and Incremental Compilation</a><p>Nix plans the whole build before running it, which allows parallelism but rules out file-level incremental builds. Import from derivation and dynamic derivations work around that.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/content-addressing-trust-and-equivalence-classes/">Content-Addressing, Trust, and Equivalence Classes</a><p>Why input-addressed stores are unsafe to share between untrusted users, what content-addressing fixes, and why it has proved hard to ship.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/nix-build-graph-caches-and-trust/">Nix Build Graph, Caches, and Trust</a><p>How derivations, NAR hashes and signed binary caches fit together, and what you are trusting when you add a cache.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/nix-language-primer/">Nix Language Primer</a><p>The Nix language is lazy, pure and functional. This covers its syntax, scoping, laziness and the fixpoint trick behind overlays.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/course/supplementary-topics/professional-workflows/">Nix in professional workflows</a><p>CI should check out the repository, use a documented Nix version, honor the committed lock file, and evaluate/build the same outputs developers use.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/nix-mental-model/">Nix Mental Model</a><p>Nix treats a system as the output of a pure function, so builds are repeatable and old versions stay available.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#what-nix-solves-vs-what-nix-does-not-solve">What Nix Solves vs. What Nix Does Not Solve</a></li><li class="l2"><a href="#the-4-engineering-tradeoffs-of-the-nix-ecosystem">The 4 Engineering Tradeoffs of the Nix Ecosystem</a></li><li class="l3"><a href="#tradeoff-1-functional-reproducibility-vs-packaging-overhead">Tradeoff 1: Functional Reproducibility vs. Packaging Overhead</a></li><li class="l3"><a href="#tradeoff-2-immutable-store-vs-disk-storage-footprint">Tradeoff 2: Immutable Store vs. Disk Storage Footprint</a></li><li class="l3"><a href="#tradeoff-3-pinned-dependency-tree-vs-rapid-upstream-releases">Tradeoff 3: Pinned Dependency Tree vs. Rapid Upstream Releases</a></li><li class="l3"><a href="#tradeoff-4-declarative-os-vs-imperative-ad-hoc-experimentation">Tradeoff 4: Declarative OS vs. Imperative Ad-Hoc Experimentation</a></li><li class="l2"><a href="#systems-tooling-roles-compared">Systems Tooling Roles compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#flake-lockfile-blind-trust">Flake Lockfile Blind Trust</a></li><li class="l3"><a href="#garbage-collecting-the-running-system">Garbage Collecting the Running System</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 114 63 100 60 74"/><g class="leaves"><ellipse cx="49.8" cy="123.8" rx="12" ry="5.0" transform="rotate(28 49.8 123.8)"/><ellipse cx="71.9" cy="107.1" rx="14" ry="5.9" transform="rotate(-28 71.9 107.1)"/><ellipse cx="46.4" cy="90.4" rx="16" ry="6.7" transform="rotate(28 46.4 90.4)"/><ellipse cx="70.2" cy="77.8" rx="12" ry="5.0" transform="rotate(-28 70.2 77.8)"/></g><ellipse class="bud" cx="60" cy="66" rx="6" ry="10"/></g></svg><p><b>Budding</b>Taking shape.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

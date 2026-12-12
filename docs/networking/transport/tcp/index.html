@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TCP · garden</title>
+<meta name="description" content="The handshake, sequence numbers, flow control and congestion control that make TCP a reliable byte stream.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/transport/tcp/">
+<meta property="og:title" content="TCP">
+<meta property="og:description" content="The handshake, sequence numbers, flow control and congestion control that make TCP a reliable byte stream.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/transport/tcp/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><a href="/docs/networking/transport/">Transport layer and sockets</a><i>/</i><span>TCP</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>7 min read</span></div><h1>TCP</h1><p class="lede">The handshake, sequence numbers, flow control and congestion control that make TCP a reliable byte stream.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/networking/">networking</a><a href="/tags/tcp/">tcp</a><a href="/tags/handshake/">handshake</a><a href="/tags/flow-control/">flow-control</a><a href="/tags/congestion-control/">congestion-control</a><a href="/tags/syn-cookies/">syn-cookies</a><a href="/tags/bbr/">bbr</a><a href="/tags/time-wait/">time-wait</a></span></div></header>
+<div class="prose"><p>The Transmission Control Protocol (TCP, standardized in RFC 793 and modernized in RFC 9293) provides a reliable, ordered, full-duplex, and error-checked byte-stream abstraction on top of the inherently unreliable, unordered, and packet-dropping Internet Protocol (IP). Through stateful handshakes, dynamic sequence-acknowledgment tracking, and sliding-window flow control, TCP guarantees data integrity across lossy global networks.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many programmers treat a TCP network socket like a local UNIX pipe or FIFO file: writing bytes into a socket is assumed to immediately buffer and deliver them in real-time without delay or state limits.</p>
+<h3 id="what-goes-wrong">What goes wrong</h3>
+<ol>
+<li><strong>The Nagle + Delayed ACK Latency Penalty</strong>: A microservice performs frequent small writes (e.g. 50-byte RPC messages) over TCP. Instead of delivering messages in sub-millisecond time, latency spikes to <strong>40ms to 200ms</strong>. This occurs because Nagle's algorithm (<code>TCP_NODELAY = false</code>) buffers small outbound writes waiting for previous ACKs, while the receiver's Delayed ACK timer waits 40ms to coalesce acknowledgments, creating an artificial deadlock.</li>
+<li><strong>Ephemeral Port Exhaustion via <code>TIME_WAIT</code> Sockets</strong>: An API server makes thousands of rapid outbound HTTP calls to a microservice without connection pooling. Within minutes, outbound connections fail with <code>connect: Cannot assign requested address</code>. The kernel has exhausted all 28,000 ephemeral ports because closed TCP connections must linger in the <code>TIME_WAIT</code> state for <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><mtext>MSL</mtext></mrow><annotation encoding="application/x-tex">2 \times \text{MSL}</annotation></semantics></math></span> (60 seconds) to guarantee stray packets do not corrupt subsequent sessions.</li>
+<li><strong>The SYN Flood Denial of Service</strong>: An attacker sends thousands of TCP SYN packets with forged source IPs. The server kernel allocates connection state in its <strong>SYN Backlog Queue</strong> and waits for the final ACK. The queue fills, and the server begins silently dropping legitimate customer connection attempts.</li>
+</ol>
+<h2 id="the-tcp-header-architecture">The TCP Header Architecture</h2>
+<p>A standard TCP header is <strong>20 bytes</strong> minimum (expanding up to 60 bytes with optional header extensions):</p>
+<pre class="code"><code>TCP Segment Header Format (RFC 9293)
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+┌───────────────────────────────┬───────────────────────────────┐
+│          Source Port          │       Destination Port        │ (16 bits each)
+├───────────────────────────────┴───────────────────────────────┤
+│                        Sequence Number                        │ (32 bits)
+├───────────────────────────────────────────────────────────────┤
+│                    Acknowledgment Number                      │ (32 bits)
+├───────┬─────────────┬─────────┬───────────────────────────────┤
+│ Offset│  Reserved   │  Flags  │          Window Size          │ (Data Offset: 4b, Flags: 9b)
+├───────┴─────────────┴─────────┼───────────────────────────────┤
+│           Checksum            │        Urgent Pointer         │ (16 bits each)
+├───────────────────────────────┴───────────────────────────────┤
+│                    Options (Variable, 0 to 40 bytes)          │
+└───────────────────────────────────────────────────────────────┘
+</code></pre>
+<h3 id="the-9-tcp-control-flags">The 9 TCP Control Flags:</h3>
+<ol>
+<li><strong>SYN (Synchronize)</strong>: Initiates a connection; synchronizes Initial Sequence Numbers (ISN).</li>
+<li><strong>ACK (Acknowledgment)</strong>: Confirms receipt of transmitted data or handshake steps.</li>
+<li><strong>FIN (Finish)</strong>: Gracefully terminates the connection in one direction.</li>
+<li><strong>RST (Reset)</strong>: Abruptly aborts a connection (sent when a packet arrives for a closed port).</li>
+<li><strong>PSH (Push)</strong>: Instructs the receiving kernel to push buffered bytes to the application immediately.</li>
+<li><strong>URG (Urgent)</strong>: Indicates the Urgent Pointer field contains priority out-of-band data.</li>
+<li><strong>ECE / CWR</strong>: Explicit Congestion Notification (ECN) signalling to reduce packet rates before drops occur.</li>
+</ol>
+<h2 id="tcp-connection-lifecycle-handshake-to-teardown">TCP Connection Lifecycle: Handshake to Teardown</h2>
+<pre class="code"><code>TCP Three-Way Handshake (Establishment)
+  Client (Closed)                                                 Server (Listen)
+    │                                                                    │
+    │ ─── 1. SYN (Seq = x) ────────────────────────────────────────────&gt; │ (SYN_RCVD)
+    │                                                                    │
+    │ &lt;── 2. SYN-ACK (Seq = y, Ack = x + 1) ──────────────────────────── │
+    │ (ESTABLISHED)                                                      │
+    │                                                                    │
+    │ ─── 3. ACK (Seq = x + 1, Ack = y + 1) ───────────────────────────&gt; │ (ESTABLISHED)
+    │                                                                    │
+════╪════════════════════════════════════════════════════════════════════╪══════════════════════
+TCP Four-Way Handshake (Graceful Teardown)
+  Client (Established)                                            Server (Established)
+    │                                                                    │
+    │ ─── 1. FIN (Seq = u) ────────────────────────────────────────────&gt; │ (CLOSE_WAIT)
+    │ (FIN_WAIT_1)                                                       │
+    │                                                                    │
+    │ &lt;── 2. ACK (Ack = u + 1) ───────────────────────────────────────── │
+    │ (FIN_WAIT_2)                                                       │
+    │                                                                    │ (Flushes remaining data)
+    │ &lt;── 3. FIN (Seq = w, Ack = u + 1) ──────────────────────────────── │ (LAST_ACK)
+    │                                                                    │
+    │ ─── 4. ACK (Ack = w + 1) ────────────────────────────────────────&gt; │ (CLOSED)
+    │ (TIME_WAIT: Linger for 2*MSL = 60s)                                │
+    v                                                                    v
+</code></pre>
+<h3 id="why-the-three-way-handshake-is-mathematically-required">Why the Three-Way Handshake is Mathematically Required</h3>
+<p>Two independent systems communicating over an unreliable channel cannot agree on state in fewer than 3 steps (the Two Generals Problem):</p>
+<ol>
+<li>Step 1 tells Server: <em>&quot;Client wants to talk and will start counting at <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi></mrow><annotation encoding="application/x-tex">x</annotation></semantics></math></span>&quot;</em>.</li>
+<li>Step 2 tells Client: <em>&quot;Server heard you, will acknowledge <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">x+1</annotation></semantics></math></span>, and will start counting its own replies at <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>y</mi></mrow><annotation encoding="application/x-tex">y</annotation></semantics></math></span>&quot;</em>.</li>
+<li>Step 3 tells Server: <em>&quot;Client heard Server's number <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>y</mi></mrow><annotation encoding="application/x-tex">y</annotation></semantics></math></span> and is ready to transmit&quot;</em>. Without Step 3, duplicate delayed SYN packets bouncing around the Internet would cause servers to open phantom connections.</li>
+</ol>
+<h3 id="the-purpose-of-the-time-wait-state">The Purpose of the <code>TIME_WAIT</code> State</h3>
+<p>Why does the client linger in <code>TIME_WAIT</code> for 60 seconds after closing?</p>
+<ol>
+<li><strong>Guarantees the final ACK is delivered</strong>: If the final ACK is dropped in transit, the server retransmits its FIN. The client must remain alive to re-send the ACK, otherwise the server remains stuck in <code>LAST_ACK</code>.</li>
+<li><strong>Flushes Old Duplicate Segments</strong>: Prevents delayed packets from an old connection from being mistakenly accepted by a new connection reusing the same socket 5-tuple.</li>
+</ol>
+<h2 id="flow-control-vs-congestion-control">Flow Control vs. Congestion Control</h2>
+<pre class="code"><code>+-------------------------------------------------------------------------+
+| Flow Control vs. Congestion Control                                     |
+|                                                                         |
+| Flow Control       : Protects the RECEIVER from buffer overflow         |
+|                      (Governed by receiver's advertised window: rwnd)   |
+|                                                                         |
+| Congestion Control : Protects the NETWORK PATH from link saturation     |
+|                      (Governed by sender's congestion window: cwnd)     |
++-------------------------------------------------------------------------+
+</code></pre>
+<div class="math"><span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Effective Transmission Window Size</mtext><mo>=</mo><mi>min</mi><mo>⁡</mo><mo stretchy="false">(</mo><mtext>rwnd</mtext><mo separator="true">,</mo><mtext>cwnd</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{Effective Transmission Window Size} = \min(\text{rwnd}, \text{cwnd})</annotation></semantics></math></span></div>
+<h3 id="sliding-window-flow-control-rwnd">Sliding Window Flow Control (<code>rwnd</code>)</h3>
+<p>The receiver advertises its available socket receive buffer space in the 16-bit <strong>Window Size</strong> header. If the receiver's application is slow to read from the socket, <code>rwnd</code> shrinks. If <code>rwnd = 0</code> (Zero Window), the sender must stop transmitting until the receiver reads data and advertises a window update.</p>
+<h3 id="modern-congestion-control-loss-based-vs-delay-based">Modern Congestion Control: Loss-Based vs. Delay-Based</h3>
+<ul>
+<li><strong>TCP Cubic (Linux Historical Default)</strong>: A loss-based algorithm. Exponentially ramps up the Congestion Window (<code>cwnd</code>) until packet loss occurs, then cuts the window in half and ramps up using a cubic function.
+<ul>
+<li><strong>Weakness</strong>: Causes bufferbloat on residential links by intentionally filling intermediate router buffers until they drop packets.</li>
+</ul>
+</li>
+<li><strong>Google BBR (Bottleneck Bandwidth and RTT)</strong>: A modern model-based algorithm. Continuously probes maximum bottleneck bandwidth and minimum Round-Trip Time without intentionally overflowing buffers. Delivers up to <strong>10x higher throughput</strong> over lossy Wi-Fi and transatlantic links.</li>
+</ul>
+<h2 id="security-syn-flood-mitigation-via-syn-cookies">Security: SYN Flood Mitigation via SYN Cookies</h2>
+<p>When an attacker floods a target with forged SYN packets, allocating connection state per packet crashes the server.</p>
+<h3 id="the-syn-cookie-invariant-rfc-4987">The SYN Cookie Invariant (RFC 4987):</h3>
+<p>Under SYN Cookies (<code>net.ipv4.tcp_syncookies = 1</code>), the kernel <strong>allocates zero memory</strong> upon receiving a SYN packet:</p>
+<ol>
+<li>The server computes a cryptographic hash of the socket 5-tuple, a timestamp, and a secret server key.</li>
+<li>It sets this hash as its Initial Sequence Number (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>y</mi></mrow><annotation encoding="application/x-tex">y</annotation></semantics></math></span>) in the SYN-ACK reply.</li>
+<li>When the client returns the final ACK (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>y</mi><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">y+1</annotation></semantics></math></span>), the server subtracts 1, recomputes the cryptographic hash, and verifies authenticity.</li>
+<li><strong>Result</strong>: The server allocates connection memory <em>only after the client proves its IP address is real and complete!</em></li>
+</ol>
+<h2 id="tcp-vs-udp-compared">TCP vs. UDP compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Dimension</th>
+<th style="text-align:left">TCP (Transmission Control Protocol)</th>
+<th style="text-align:left">UDP (User Datagram Protocol)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Connection Model</strong></td>
+<td style="text-align:left">Stateful Connection (Handshake required)</td>
+<td style="text-align:left">Connectionless (Fire and forget)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Data Delivery</strong></td>
+<td style="text-align:left">Ordered, Guaranteed Byte-Stream</td>
+<td style="text-align:left">Unordered, Unreliable Datagrams</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Flow &amp; Congestion</strong></td>
+<td style="text-align:left">Dynamic Sliding Window + BBR/Cubic</td>
+<td style="text-align:left">None (Application must rate-limit)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Header Overhead</strong></td>
+<td style="text-align:left">20 to 60 bytes</td>
+<td style="text-align:left"><strong>Strictly 8 bytes</strong></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Retransmissions</strong></td>
+<td style="text-align:left">Automatic via sequence ACK timeouts</td>
+<td style="text-align:left">None (Dropped packets are lost)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Use Cases</strong></td>
+<td style="text-align:left">Web (HTTP/1-2), SSH, Git, Databases</td>
+<td style="text-align:left">VoIP, Gaming, DNS, HTTP/3 (QUIC)</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-nagle-delayed-ack-latency-trap">The Nagle + Delayed ACK Latency Trap</h3>
+<ul>
+<li><strong>Symptom</strong>: REST API requests on a persistent TCP connection take exactly 40ms to complete, regardless of CPU speed.</li>
+<li><strong>Cause</strong>: The client sends an HTTP header, then immediately sends the body in a separate <code>write()</code> call. Nagle's algorithm holds the second packet waiting for an ACK. The server delays the ACK for 40ms hoping to piggyback on response data.</li>
+<li><strong>Fix</strong>: In production web servers and API clients, always disable Nagle's algorithm:<pre data-lang="c" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">int</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> flag </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">setsockopt</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(sock, IPPROTO_TCP, TCP_NODELAY, (</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">char</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> *</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x26;</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">flag</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">sizeof</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">int</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">));</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h3 id="connection-refused-econnrefused-vs-timed-out-etimedout">Connection Refused (<code>ECONNREFUSED</code>) vs. Timed Out (<code>ETIMEDOUT</code>)</h3>
+<ul>
+<li><strong><code>ECONNREFUSED</code> (Connection Refused)</strong>: The client reached the target host, but the target host kernel has <strong>no process listening on that port</strong>. The kernel immediately transmitted an active TCP <code>RST</code> (Reset) packet. The firewall is open; the application daemon is dead.</li>
+<li><strong><code>ETIMEDOUT</code> (Connection Timed Out)</strong>: The client transmitted SYN packets, but received zero responses. An intermediate router or firewall dropped the packet silently into a black hole.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><a href="/docs/networking/foundations/protocol-stacks-and-the-osi-model/" class="wikilink">Protocol stacks and the OSI model</a></li>
+<li><a href="/docs/networking/transport/udp/" class="wikilink">UDP</a></li>
+<li><a href="/docs/networking/transport/sockets-and-ports/" class="wikilink">Sockets and ports</a></li>
+<li><a href="/docs/networking/routing/routing-gateways-and-mtu/" class="wikilink">Routing, gateways and MTU</a></li>
+<li><a href="/docs/networking/firewalls/firewalls-and-stateful-filtering/" class="wikilink">Firewalls and stateful filtering</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-hierarchy-and-records/">DNS hierarchy and records</a><p>How the global DNS database is organised into zones, which servers answer for them and what each record type does.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-resolution-caching-and-security/">DNS resolution, caching and security</a><p>How a lookup is resolved step by step, where it is cached, and how DNS is attacked and protected.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/foundations/ethernet-switching-and-arp/">Ethernet, switching and ARP</a><p>How frames move inside a local network and how ARP maps IP addresses to MAC addresses.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/ip-privacy-geolocation-and-ddos/">IP privacy, geolocation and DDoS</a><p>What a public IP address does and does not reveal, and how denial-of-service attacks work.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/crypto-and-access/cryptography-tls-and-pki/">Cryptography, TLS and PKI</a><p>Symmetric and public-key cryptography, the TLS handshake and how certificates establish trust.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/foundations/protocol-stacks-and-the-osi-model/">Protocol stacks and the OSI model</a><p>How layered protocols wrap data as it moves down and up the stack.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/routing/routing-gateways-and-mtu/">Routing, gateways and MTU</a><p>How routers pick paths, what a default gateway does, and how path MTU discovery works and fails.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/transport/sockets-and-ports/">Sockets and ports</a><p>What a port really is, how the kernel delivers packets to the right process, and why binding to an interface matters.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/transport/udp/">UDP</a><p>A connectionless transport with no handshake or retransmission, and where that trade-off pays off.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#what-goes-wrong">What goes wrong</a></li><li class="l2"><a href="#the-tcp-header-architecture">The TCP Header Architecture</a></li><li class="l3"><a href="#the-9-tcp-control-flags">The 9 TCP Control Flags:</a></li><li class="l2"><a href="#tcp-connection-lifecycle-handshake-to-teardown">TCP Connection Lifecycle: Handshake to Teardown</a></li><li class="l3"><a href="#why-the-three-way-handshake-is-mathematically-required">Why the Three-Way Handshake is Mathematically Required</a></li><li class="l3"><a href="#the-purpose-of-the-time-wait-state">The Purpose of the TIME_WAIT State</a></li><li class="l2"><a href="#flow-control-vs-congestion-control">Flow Control vs. Congestion Control</a></li><li class="l3"><a href="#sliding-window-flow-control-rwnd">Sliding Window Flow Control (rwnd)</a></li><li class="l3"><a href="#modern-congestion-control-loss-based-vs-delay-based">Modern Congestion Control: Loss-Based vs. Delay-Based</a></li><li class="l2"><a href="#security-syn-flood-mitigation-via-syn-cookies">Security: SYN Flood Mitigation via SYN Cookies</a></li><li class="l3"><a href="#the-syn-cookie-invariant-rfc-4987">The SYN Cookie Invariant (RFC 4987):</a></li><li class="l2"><a href="#tcp-vs-udp-compared">TCP vs. UDP compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-nagle-delayed-ack-latency-trap">The Nagle + Delayed ACK Latency Trap</a></li><li class="l3"><a href="#connection-refused-econnrefused-vs-timed-out-etimedout">Connection Refused (ECONNREFUSED) vs. Timed Out (ETIMEDOUT)</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

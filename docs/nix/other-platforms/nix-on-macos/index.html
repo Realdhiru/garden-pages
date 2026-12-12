@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nix on macOS · garden</title>
+<meta name="description" content="Running Nix on Darwin: the XNU kernel, Mach-O, the sealed APFS volume and nix-darwin.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/other-platforms/nix-on-macos/">
+<meta property="og:title" content="Nix on macOS">
+<meta property="og:description" content="Running Nix on Darwin: the XNU kernel, Mach-O, the sealed APFS volume and nix-darwin.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/other-platforms/nix-on-macos/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><a href="/docs/nix/other-platforms/">Nix on other platforms</a><i>/</i><span>Nix on macOS</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>6 min read</span></div><h1>Nix on macOS</h1><p class="lede">Running Nix on Darwin: the XNU kernel, Mach-O, the sealed APFS volume and nix-darwin.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/nix/">nix</a><a href="/tags/macos/">macos</a><a href="/tags/darwin/">darwin</a><a href="/tags/nix-darwin/">nix-darwin</a><a href="/tags/apfs/">apfs</a><a href="/tags/launchd/">launchd</a><a href="/tags/mach-o/">mach-o</a><a href="/tags/apple-silicon/">apple-silicon</a><a href="/tags/homebrew/">homebrew</a></span></div></header>
+<div class="prose"><p>Deploying Nix on Apple's Darwin platform requires navigating fundamentally different kernel and userspace primitives than Linux: the XNU hybrid kernel, the Mach-O binary format, the APFS sealed system volume, and the <code>launchd</code> service manager. The <strong><code>nix-darwin</code></strong> project brings NixOS-style declarative configuration to macOS, managing system preferences, background daemons, and application environments through a unified functional module system.</p>
+<h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<h3 id="the-usual-assumption">The usual assumption</h3>
+<p>Many engineers assume that because macOS is POSIX-certified, running Nix on a Mac is identical to running Nix on Linux—expecting <code>sudo mkdir /nix</code>, standard ELF shared libraries, and systemd service units.</p>
+<h3 id="failure-modes-on-macos">Failure Modes on macOS</h3>
+<ol>
+<li><strong>The Read-Only System Volume Wall (<code>mkdir /nix</code>)</strong>: Since macOS Catalina (10.15), Apple enforces a Sealed System Volume (SSV) backed by System Integrity Protection (SIP). The root directory <code>/</code> is mounted as a cryptographically signed, read-only APFS snapshot. Executing <code>sudo mkdir /nix</code> fails with <code>Read-only file system</code> even when run as root.</li>
+<li><strong>Apple Silicon Code Signing SIGKILL</strong>: On Apple Silicon (<code>aarch64-darwin</code>), the macOS kernel refuses to execute unsigned Mach-O binaries. Modifying a compiled binary on disk or packaging software without an ad-hoc cryptographic signature results in the kernel terminating the process with <code>SIGKILL (Killed: 9)</code> before a single instruction executes.</li>
+<li><strong>The Spotlight Symlink Blindness</strong>: Installing a graphical application via Nix (e.g. <code>nix-env -iA nixpkgs.alacritty</code>) places <code>Alacritty.app</code> inside <code>/nix/store/</code> and symlinks it into <code>~/Applications/</code>. macOS Spotlight and Launchpad historically ignore symlinks to application bundles, making Nix-installed GUI apps invisible to system search.</li>
+</ol>
+<h2 id="the-apfs-root-workaround-synthetic-firmlinks">The APFS Root Workaround: Synthetic Firmlinks</h2>
+<p>Because the root filesystem <code>/</code> cannot be modified, Nix uses Apple's <strong>Synthetic Firmlink</strong> subsystem via <code>/etc/synthetic.conf</code>.</p>
+<pre class="code"><code>macOS APFS Volume Layout:
+  Macintosh HD (System Snapshot - Cryptographically Sealed &amp; Read-Only)
+    ├── /System
+    ├── /bin
+    ├── /usr
+    └── /nix ──(Synthetic Firmlink)──┐
+                                     │
+  Macintosh HD - Data (Writable User Data Volume)
+    └── /System/Volumes/Data/nix &lt;───┘ (Mounted onto separate APFS volume)
+          ├── store/
+          └── var/
+</code></pre>
+<h3 id="the-etc-synthetic-conf-mechanism">The <code>/etc/synthetic.conf</code> Mechanism</h3>
+<ol>
+<li>The Nix installer provisions an independent APFS volume specifically for Nix (labeled <code>Nix Store</code>).</li>
+<li>It mounts this volume at <code>/System/Volumes/Data/nix</code>.</li>
+<li>It creates or updates <code>/etc/synthetic.conf</code> with a tab-separated entry:<pre class="code"><code>nix	System/Volumes/Data/nix
+</code></pre>
+</li>
+<li>During boot, the macOS kernel reads <code>/etc/synthetic.conf</code> and synthesizes an in-memory firmlink entry at <code>/nix</code> pointing to the writable volume, making <code>/nix/store/</code> appear at the root level without violating the sealed system integrity.</li>
+</ol>
+<h2 id="what-is-nix-darwin">What is <code>nix-darwin</code>?</h2>
+<p><strong><code>nix-darwin</code></strong> is the macOS equivalent of the NixOS module system. It uses the same <code>lib.evalModules</code> engine to declaratively configure macOS machines:</p>
+<pre class="code"><code>                      nix-darwin Configuration (flake.nix)
+                                     │
+                                     v
+                       Evaluates Darwin Modules
+                                     │
+                 ┌───────────────────┼───────────────────┐
+                 v                   v                   v
+           Launchd Plists     macOS Defaults      Homebrew Casks
+        (/Library/LaunchDaemons)  (System Plists)     (GUI Apps)
+</code></pre>
+<h3 id="key-subsystems-managed-by-nix-darwin">Key Subsystems Managed by <code>nix-darwin</code>:</h3>
+<ol>
+<li><strong>Service Orchestration (<code>launchd</code>)</strong>: Instead of systemd units, <code>nix-darwin</code> translates module declarations into macOS XML property lists (<code>.plist</code> files) and manages them via <code>launchctl</code>:
+<ul>
+<li>System Daemons: Installed to <code>/Library/LaunchDaemons/</code> (executed as root).</li>
+<li>User Agents: Installed to <code>~/Library/LaunchAgents/</code> (executed within the user session).</li>
+</ul>
+</li>
+<li><strong>System Preferences (<code>system.defaults</code>)</strong>: Manages macOS system settings declaratively via the <code>defaults</code> configuration database:<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">system</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">defaults</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  dock</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">autohide</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  dock</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">mru-spaces</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> false</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">; </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Do not rearrange spaces based on recent use</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  finder</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">AppleShowAllExtensions</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  trackpad</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Clicking</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">; </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Tap to click</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  NSGlobalDomain</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">KeyRepeat</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 2</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">; </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Fast key repeat</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic">;</span></span>
+<span class="line"></span></code></pre></li>
+<li><strong>Declarative Homebrew Integration</strong>: Proprietary macOS applications that cannot be compiled purely from source in Nixpkgs (e.g. Docker Desktop, Slack, Microsoft Office) can be declared through <code>nix-darwin</code>'s Homebrew bridge:<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">homebrew</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  enable</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  onActivation</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">cleanup</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "zap"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">; </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Deletes unmanaged Homebrew casks</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  casks</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> [ </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"raycast"</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "visual-studio-code"</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "ghostty"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ];</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic">;</span></span>
+<span class="line"></span></code></pre></li>
+</ol>
+<h2 id="the-mach-o-binary-architecture-vs-linux-elf">The Mach-O Binary Architecture vs. Linux ELF</h2>
+<p>On Darwin, binaries and dynamic libraries are formatted as <strong>Mach-O</strong> rather than ELF, fundamentally altering how runtime dependencies are discovered and patched.</p>
+<pre class="code"><code>ELF (Linux)                             Mach-O (macOS / Darwin)
+  Binary Header                           Mach-O Header
+  ├── PT_INTERP (Linker Path)             ├── LC_LOAD_DYLINKER (/usr/lib/dyld)
+  ├── DT_NEEDED (libfoo.so)               ├── LC_LOAD_DYLIB (/nix/store/.../libfoo.dylib)
+  └── DT_RUNPATH (/nix/store/...)         ├── LC_RPATH (@loader_path/../lib)
+                                          └── LC_CODE_SIGNATURE (Apple Signature)
+  Patcher Tool: patchelf                  Patcher Tool: install_name_tool
+</code></pre>
+<h3 id="dynamic-linking-mechanics">Dynamic Linking Mechanics</h3>
+<ul>
+<li><strong>Direct Library Identifiers (<code>LC_LOAD_DYLIB</code>)</strong>: Unlike Linux ELF where <code>DT_NEEDED</code> stores only the library name and relies on <code>DT_RUNPATH</code> to search directories, Darwin Mach-O binaries conventionally store the <strong>full absolute path</strong> to each required <code>.dylib</code> inside the load command.</li>
+<li><strong>Relocatable Load Paths</strong>: Darwin supports dynamic path tokens:
+<ul>
+<li><code>@executable_path</code>: Relative to the main running binary.</li>
+<li><code>@loader_path</code>: Relative to the specific Mach-O image containing the reference.</li>
+<li><code>@rpath</code>: Searches directories registered in <code>LC_RPATH</code> commands.</li>
+</ul>
+</li>
+<li><strong>Binary Patching via <code>install_name_tool</code></strong>:
+Nix derivations on Darwin use <code>install_name_tool</code> instead of <code>patchelf</code> to rewrite library load paths during <code>fixupPhase</code>:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">install_name_tool</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -change</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /usr/local/lib/libfoo.dylib</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /nix/store/.../lib/libfoo.dylib</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> binary</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h3 id="apple-silicon-mandatory-ad-hoc-signing">Apple Silicon Mandatory Ad-Hoc Signing</h3>
+<p>On <code>aarch64-darwin</code>, modifying a binary with <code>install_name_tool</code> invalidates its cryptographic signature, causing an immediate kernel <code>SIGKILL</code>. Nix's Darwin <code>stdenv</code> automatically executes an ad-hoc signature pass as the final build step:</p>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">codesign</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -f</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -s</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> -</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">$out</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">/bin/my-binary"</span></span>
+<span class="line"></span></code></pre><h3 id="apple-frameworks-integration">Apple Frameworks Integration</h3>
+<p>Darwin applications link against macOS system frameworks (e.g. <code>Security</code>, <code>CoreFoundation</code>, <code>Cocoa</code>). In Nixpkgs, these are packaged under <code>pkgs.darwin.apple_sdk.frameworks</code>, providing hermetic header stubs extracted from Apple's open-source Darwin releases.</p>
+<h2 id="systems-tooling-roles-compared">Systems Tooling Roles compared</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Capability</th>
+<th style="text-align:left">NixOS</th>
+<th style="text-align:left">nix-darwin</th>
+<th style="text-align:left">Traditional Homebrew</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Target OS</strong></td>
+<td style="text-align:left">Bare Metal Linux</td>
+<td style="text-align:left">macOS (Darwin Kernel)</td>
+<td style="text-align:left">macOS &amp; Linux</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Init / Service Manager</strong></td>
+<td style="text-align:left"><code>systemd</code> (PID 1)</td>
+<td style="text-align:left"><code>launchd</code> via <code>launchctl</code></td>
+<td style="text-align:left">None (Basic brew services)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Rootfs Ownership</strong></td>
+<td style="text-align:left">Fully declarative</td>
+<td style="text-align:left">System Volume is read-only (SSV)</td>
+<td style="text-align:left">Mutable <code>/opt/homebrew</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>System Settings</strong></td>
+<td style="text-align:left">Declarative <code>/etc</code></td>
+<td style="text-align:left">Declarative <code>defaults</code> plist</td>
+<td style="text-align:left">Manual GUI system settings</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Binary Format Managed</strong></td>
+<td style="text-align:left">Linux ELF</td>
+<td style="text-align:left">Darwin Mach-O</td>
+<td style="text-align:left">Darwin Mach-O</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Rollback Capability</strong></td>
+<td style="text-align:left">Bootloader &amp; Profile levels</td>
+<td style="text-align:left">Profile level (<code>darwin-rebuild</code>)</td>
+<td style="text-align:left">None (Destructive upgrades)</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-tab-vs-space-corruption-in-etc-synthetic-conf">The Tab vs. Space Corruption in <code>/etc/synthetic.conf</code></h3>
+<ul>
+<li><strong>Symptom</strong>: After editing <code>/etc/synthetic.conf</code> manually and rebooting, <code>/nix</code> fails to mount, and Nix commands exit with: <code>error: store '/nix/store' is not accessible</code>.</li>
+<li><strong>Cause</strong>: macOS requires entries in <code>/etc/synthetic.conf</code> to be separated by a <strong>literal Tab character (<code>\t</code>)</strong>. If an editor replaces the tab with spaces, the macOS synthetic firmlink parser silently rejects the line during boot.</li>
+<li><strong>Fix</strong>: Verify syntax using <code>cat -e /etc/synthetic.conf</code> (must show <code>nix^ISystem/Volumes/Data/nix$</code>).</li>
+</ul>
+<h3 id="macos-major-os-upgrades-breaking-the-firmlink">macOS Major OS Upgrades Breaking the Firmlink</h3>
+<ul>
+<li><strong>Symptom</strong>: Upgrading from macOS Sonoma to macOS Sequoia breaks Nix; running <code>nix</code> returns <code>command not found</code> or <code>/nix</code> is missing.</li>
+<li><strong>Cause</strong>: Major Apple OS installers rewrite system configuration files and occasionally clear <code>/etc/synthetic.conf</code> or unmount third-party APFS volumes.</li>
+<li><strong>Fix</strong>: Run the official Determinate Systems repair command:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">/nix/nix-installer</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> repair</span></span>
+<span class="line"></span></code></pre>Or recreate the synthetic link entry and reboot:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">printf</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "nix\tSystem/Volumes/Data/nix\n"</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> |</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tee</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -a</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /etc/synthetic.conf</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> reboot</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h3 id="gui-application-symlink-discovery-in-spotlight">GUI Application Symlink Discovery in Spotlight</h3>
+<ul>
+<li><strong>Symptom</strong>: You install an app via <code>nix-darwin</code> (e.g. <code>environment.systemPackages = [ pkgs.obsidian ];</code>), but typing &quot;Obsidian&quot; in Spotlight yields no results.</li>
+<li><strong>Cause</strong>: macOS Spotlight indexes <code>/Applications</code> and <code>~/Applications</code>, but skips recursive resolution across standard Unix symlinks pointing into <code>/nix/store/</code>.</li>
+<li><strong>Fix</strong>: Configure <code>nix-darwin</code> to generate macOS trampoline wrappers or index application directories:<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">system</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">activationScripts</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">applications</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">text</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic"> =</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70"> pkgs</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">lib</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">mkForce</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ''</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">  echo "setting up ~/Applications..." >&#x26;2</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">  rm -rf ~/Applications/Nix\ Apps</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">  mkdir -p ~/Applications/Nix\ Apps</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">  find </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">${</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">config</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">system</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">build</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">.</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">applications</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">}</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">/Applications -maxdepth 1 -type l -exec readlink -f '{}' + |</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">  while read -r src; do</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">    appname=$(basename "$src")</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">    /usr/bin/osascript -e "tell application \"Finder\" to make alias file to (POSIX file \"$src\") at (POSIX file \"$HOME/Applications/Nix Apps\")"</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">  done</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">''</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic">;</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/fundamentals/nix-mental-model/" class="wikilink">Nix Mental Model</a></li>
+<li><a href="/docs/nix/other-platforms/nix-on-other-linux-distributions/" class="wikilink">Nix on other Linux distributions</a></li>
+<li><a href="/docs/nix/other-platforms/nix-on-windows-and-wsl/" class="wikilink">Nix on Windows and WSL</a></li>
+<li><a href="/docs/nix/fundamentals/nix-build-graph-caches-and-trust/" class="wikilink">Nix Build Graph, Caches, and Trust</a></li>
+<li><a href="/docs/nix/packaging/elf-binaries-and-patchelf/" class="wikilink">ELF binaries and patchelf</a></li>
+<li><a href="/docs/nix/nixos/nixos-modules/" class="wikilink">NixOS modules</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/build-dynamism-ifd-and-incremental-compilation/">Build Dynamism, IFD, and Incremental Compilation</a><p>Nix plans the whole build before running it, which allows parallelism but rules out file-level incremental builds. Import from derivation and dynamic derivations work around that.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/content-addressing-trust-and-equivalence-classes/">Content-Addressing, Trust, and Equivalence Classes</a><p>Why input-addressed stores are unsafe to share between untrusted users, what content-addressing fixes, and why it has proved hard to ship.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/fundamentals/flakes-and-inputs/">Flakes and Inputs</a><p>Flakes give a Nix project pinned inputs, a lockfile and standard outputs. This covers the schema, flake.lock, follows and the Git rules.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/operations/generations-profiles-and-garbage-collection/">Generations, profiles and garbage collection</a><p>How Nix tracks generations and GC roots, and why garbage collection can never remove something in use.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/other-platforms/nix-on-other-linux-distributions/">Nix on other Linux distributions</a><p>Using Nix as a package manager next to apt, dnf or pacman.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/other-platforms/nix-on-windows-and-wsl/">Nix on Windows and WSL</a><p>Why Nix needs WSL on Windows, and how to set that up.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/references/">References</a><p>Standards, kernel documentation, POSIX references and official manuals behind the Linux and Nix notes.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l3"><a href="#the-usual-assumption">The usual assumption</a></li><li class="l3"><a href="#failure-modes-on-macos">Failure Modes on macOS</a></li><li class="l2"><a href="#the-apfs-root-workaround-synthetic-firmlinks">The APFS Root Workaround: Synthetic Firmlinks</a></li><li class="l3"><a href="#the-etc-synthetic-conf-mechanism">The /etc/synthetic.conf Mechanism</a></li><li class="l2"><a href="#what-is-nix-darwin">What is nix-darwin?</a></li><li class="l3"><a href="#key-subsystems-managed-by-nix-darwin">Key Subsystems Managed by nix-darwin:</a></li><li class="l2"><a href="#the-mach-o-binary-architecture-vs-linux-elf">The Mach-O Binary Architecture vs. Linux ELF</a></li><li class="l3"><a href="#dynamic-linking-mechanics">Dynamic Linking Mechanics</a></li><li class="l3"><a href="#apple-silicon-mandatory-ad-hoc-signing">Apple Silicon Mandatory Ad-Hoc Signing</a></li><li class="l3"><a href="#apple-frameworks-integration">Apple Frameworks Integration</a></li><li class="l2"><a href="#systems-tooling-roles-compared">Systems Tooling Roles compared</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-tab-vs-space-corruption-in-etc-synthetic-conf">The Tab vs. Space Corruption in /etc/synthetic.conf</a></li><li class="l3"><a href="#macos-major-os-upgrades-breaking-the-firmlink">macOS Major OS Upgrades Breaking the Firmlink</a></li><li class="l3"><a href="#gui-application-symlink-discovery-in-spotlight">GUI Application Symlink Discovery in Spotlight</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 114 63 100 60 74"/><g class="leaves"><ellipse cx="49.8" cy="123.8" rx="12" ry="5.0" transform="rotate(28 49.8 123.8)"/><ellipse cx="71.9" cy="107.1" rx="14" ry="5.9" transform="rotate(-28 71.9 107.1)"/><ellipse cx="46.4" cy="90.4" rx="16" ry="6.7" transform="rotate(28 46.4 90.4)"/><ellipse cx="70.2" cy="77.8" rx="12" ry="5.0" transform="rotate(-28 70.2 77.8)"/></g><ellipse class="bud" cx="60" cy="66" rx="6" ry="10"/></g></svg><p><b>Budding</b>Taking shape.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

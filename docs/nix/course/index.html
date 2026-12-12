@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nix 101 course · garden</title>
+<meta name="description" content="A 68-lesson course from first commands to flakes and overlays.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/course/">
+<meta property="og:title" content="Nix 101 course">
+<meta property="og:description" content="A 68-lesson course from first commands to flakes and overlays.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/course/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body>
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><span>Nix 101 course</span></nav>
+<div class="doc"><article data-pagefind-body data-pagefind-meta="section:Docs"><header><h1>Nix 101 course</h1></header><div class="prose intro"><p>A 68-lesson course on Nix, from the first commands to flakes and overlays. Lessons keep the numbering of the syllabus they follow. The Nix language, the Nix package manager, nixpkgs, NixOS, Home Manager and flakes are related but separate things, and the course keeps the boundaries between them clear.</p>
+<h2 id="how-to-use-this-course">How to use this course</h2>
+<p>Proceed in order. Each lesson includes a mental model, working examples, operational notes, common failure modes, and further links. Commands that install, build, or collect store paths explain their effects; no lesson asks you to change your live NixOS configuration. Most examples assume a recent Nix with <code>nix-command</code> enabled. Flakes remain documented as experimental by Nix upstream; treat commands and output details as version-sensitive and consult the linked manuals for your installed version.</p>
+<p>Deeper background lives in <a href="/docs/nix/fundamentals/nix-mental-model/" class="wikilink">Nix Mental Model</a>, <a href="/docs/nix/fundamentals/nix-language-primer/" class="wikilink">Nix Language Primer</a>, <a href="/docs/nix/fundamentals/flakes-and-inputs/" class="wikilink">Flakes and Inputs</a>, <a href="/docs/nix/packaging/packages-and-dev-environments/" class="wikilink">Packages and dev environments</a>, <a href="/docs/nix/operations/generations-profiles-and-garbage-collection/" class="wikilink">Generations, profiles and garbage collection</a> and <a href="/docs/nix/references/" class="wikilink">References</a>. The lessons link to those notes instead of repeating them.</p>
+<h2 id="sections">Sections</h2>
+<h3 id="getting-started-7-lessons">Getting started — 7 lessons</h3>
+<ul>
+<li><a href="/docs/nix/course/getting-started/1-1-welcome-is-this-nix-training-for-you/" class="wikilink">1.1 Welcome: is this Nix training for you?</a></li>
+<li><a href="/docs/nix/course/getting-started/1-2-why-nix-the-numbers-that-convince-skeptical-colleagues/" class="wikilink">1.2 Why Nix: the numbers that convince skeptical colleagues</a></li>
+<li><a href="/docs/nix/course/getting-started/1-3-installing-nix-the-right-way-multi-user-flakes-and-what-to-avoid/" class="wikilink">1.3 Installing Nix the right way: multi-user, flakes, and what to avoid</a></li>
+<li><a href="/docs/nix/course/getting-started/1-4-your-first-nix-commands-nix-run-and-nix-shell/" class="wikilink">1.4 Your first Nix commands: nix run and nix shell</a></li>
+<li><a href="/docs/nix/course/getting-started/1-5-installing-tools-to-keep-with-nix-profile/" class="wikilink">1.5 Installing tools to keep with nix profile</a></li>
+<li><a href="/docs/nix/course/getting-started/1-6-nix-garbage-collection-cleaning-up-the-store/" class="wikilink">1.6 Nix garbage collection: cleaning up the store</a></li>
+<li><a href="/docs/nix/course/getting-started/1-7-nix-editor-setup-vs-code-with-nixd-and-nixfmt/" class="wikilink">1.7 Nix editor setup: VS Code with nixd and nixfmt</a></li>
+</ul>
+<h3 id="the-nix-language-10-lessons">The Nix language — 10 lessons</h3>
+<ul>
+<li><a href="/docs/nix/course/nix-language/2-1-why-a-config-language-has-functions/" class="wikilink">2.1 Why a config language has functions</a></li>
+<li><a href="/docs/nix/course/nix-language/2-2-the-nix-repl-as-a-power-tool/" class="wikilink">2.2 The Nix REPL as a power tool</a></li>
+<li><a href="/docs/nix/course/nix-language/2-3-nix-syntax-the-complete-tour/" class="wikilink">2.3 Nix syntax: the complete tour</a></li>
+<li><a href="/docs/nix/course/nix-language/2-4-debugging-nix-with-trace-and-breakpoints/" class="wikilink">2.4 Debugging Nix with trace and breakpoints</a></li>
+<li><a href="/docs/nix/course/nix-language/2-5-lazy-evaluation-explained-why-1-0-doesnt-crash/" class="wikilink">2.5 Lazy evaluation explained: why 1/0 doesn't crash</a></li>
+<li><a href="/docs/nix/course/nix-language/2-6-lists-and-recursion-in-nix/" class="wikilink">2.6 Lists and recursion in Nix</a></li>
+<li><a href="/docs/nix/course/nix-language/2-7-exercise-sum-a-list-with-recursion/" class="wikilink">2.7 Exercise: sum a list with recursion</a></li>
+<li><a href="/docs/nix/course/nix-language/2-8-exercise-taken-and-building-lists-recursively/" class="wikilink">2.8 Exercise: takeN and building lists recursively</a></li>
+<li><a href="/docs/nix/course/nix-language/2-9-common-idioms-map-filter-foldl-and-friends/" class="wikilink">2.9 Common idioms: map, filter, foldl' and friends</a></li>
+<li><a href="/docs/nix/course/nix-language/2-10-how-to-import-nixpkgs-and-what-the-empty-braces-mean/" class="wikilink">2.10 How to import nixpkgs, and what the empty braces mean</a></li>
+</ul>
+<h3 id="dev-shells-6-lessons">Dev shells — 6 lessons</h3>
+<ul>
+<li><a href="/docs/nix/course/dev-shells/3-1-why-dev-shells-beat-system-wide-installs-and-docker/" class="wikilink">3.1 Why dev shells beat system-wide installs and Docker</a></li>
+<li><a href="/docs/nix/course/dev-shells/3-2-your-first-dev-shell-with-nix-shell/" class="wikilink">3.2 Your first dev shell with nix-shell</a></li>
+<li><a href="/docs/nix/course/dev-shells/3-3-deriving-the-dev-shell-from-the-package-definition/" class="wikilink">3.3 Deriving the dev shell from the package definition</a></li>
+<li><a href="/docs/nix/course/dev-shells/3-4-an-extended-dev-shell-without-duplication/" class="wikilink">3.4 An extended dev shell without duplication</a></li>
+<li><a href="/docs/nix/course/dev-shells/3-5-nix-develop-and-flake-based-dev-shells/" class="wikilink">3.5 nix develop and flake-based dev shells</a></li>
+<li><a href="/docs/nix/course/dev-shells/3-6-direnv-dev-shells-that-load-themselves/" class="wikilink">3.6 direnv: dev shells that load themselves</a></li>
+</ul>
+<h3 id="how-nix-actually-builds-6-lessons">How Nix actually builds — 6 lessons</h3>
+<ul>
+<li><a href="/docs/nix/course/nix-build-internals/4-1-what-actually-happens-when-you-run-nix-build/" class="wikilink">4.1 What actually happens when you run nix build</a></li>
+<li><a href="/docs/nix/course/nix-build-internals/4-2-inside-the-nix-build-sandbox/" class="wikilink">4.2 Inside the Nix build sandbox</a></li>
+<li><a href="/docs/nix/course/nix-build-internals/4-3-the-derivation-is-just-a-recipe/" class="wikilink">4.3 The derivation is just a recipe</a></li>
+<li><a href="/docs/nix/course/nix-build-internals/4-4-exercise-package-mini-hello-with-builtins-derivation/" class="wikilink">4.4 Exercise: package mini-hello with builtins.derivation</a></li>
+<li><a href="/docs/nix/course/nix-build-internals/4-5-how-nix-finds-your-runtime-dependencies/" class="wikilink">4.5 How Nix finds your runtime dependencies</a></li>
+<li><a href="/docs/nix/course/nix-build-internals/4-6-why-nix-rebuilds-your-unchanged-package/" class="wikilink">4.6 Why Nix rebuilds your unchanged package</a></li>
+</ul>
+<h3 id="packaging-real-software-10-lessons">Packaging real software — 10 lessons</h3>
+<ul>
+<li><a href="/docs/nix/course/packaging/5-1-the-build-dance-from-configure-to-mkderivation/" class="wikilink">5.1 The build dance: from configure to mkDerivation</a></li>
+<li><a href="/docs/nix/course/packaging/5-2-a-minimal-mkderivation-build-gnu-hello-yourself/" class="wikilink">5.2 A minimal mkDerivation: build GNU hello yourself</a></li>
+<li><a href="/docs/nix/course/packaging/5-3-what-stdenv-ships-default-tools-buildinputs-and-nativebuildinputs/" class="wikilink">5.3 What stdenv ships: default tools, buildInputs, and nativeBuildInputs</a></li>
+<li><a href="/docs/nix/course/packaging/5-4-nix-build-phases-enable-disable-and-override-them/" class="wikilink">5.4 Nix build phases: enable, disable, and override them</a></li>
+<li><a href="/docs/nix/course/packaging/5-5-exercise-extend-gnu-hello/" class="wikilink">5.5 Exercise: extend GNU hello</a></li>
+<li><a href="/docs/nix/course/packaging/5-6-debugging-failing-nix-builds/" class="wikilink">5.6 Debugging failing Nix builds</a></li>
+<li><a href="/docs/nix/course/packaging/5-7-pinning-nixpkgs-the-same-build-on-every-machine/" class="wikilink">5.7 Pinning nixpkgs: the same build on every machine</a></li>
+<li><a href="/docs/nix/course/packaging/5-8-fetching-sources-fetchurl-fetchgit-and-fixed-output-derivations/" class="wikilink">5.8 Fetching sources: fetchurl, fetchgit, and fixed-output derivations</a></li>
+<li><a href="/docs/nix/course/packaging/5-9-language-specific-builders-python-go-and-rust-with-nix/" class="wikilink">5.9 Language-specific builders: Python, Go, and Rust with Nix</a></li>
+<li><a href="/docs/nix/course/packaging/5-10-build-helpers-runcommand-writeshellapplication-and-symlinkjoin/" class="wikilink">5.10 Build helpers: runCommand, writeShellApplication, and symlinkJoin</a></li>
+</ul>
+<h3 id="composing-nixpkgs-7-lessons">Composing nixpkgs — 7 lessons</h3>
+<ul>
+<li><a href="/docs/nix/course/composing-nixpkgs/6-1-how-to-structure-a-real-nix-project/" class="wikilink">6.1 How to structure a real Nix project</a></li>
+<li><a href="/docs/nix/course/composing-nixpkgs/6-2-the-callpackage-pattern/" class="wikilink">6.2 The callPackage pattern</a></li>
+<li><a href="/docs/nix/course/composing-nixpkgs/6-3-how-callpackage-actually-works/" class="wikilink">6.3 How callPackage actually works</a></li>
+<li><a href="/docs/nix/course/composing-nixpkgs/6-4-override-vs-overrideattrs/" class="wikilink">6.4 override vs overrideAttrs</a></li>
+<li><a href="/docs/nix/course/composing-nixpkgs/6-5-exercise-a-release-nix-for-gnu-hello/" class="wikilink">6.5 Exercise: a release.nix for GNU hello</a></li>
+<li><a href="/docs/nix/course/composing-nixpkgs/6-6-nix-anti-patterns-that-bite-you-later/" class="wikilink">6.6 Nix anti-patterns that bite you later</a></li>
+<li><a href="/docs/nix/course/composing-nixpkgs/6-7-import-from-derivation-ifd-and-why-teams-ban-it/" class="wikilink">6.7 Import from derivation (IFD) and why teams ban it</a></li>
+</ul>
+<h3 id="advanced-packaging-5-lessons">Advanced packaging — 5 lessons</h3>
+<ul>
+<li><a href="/docs/nix/course/advanced-packaging/7-1-source-filtering-with-lib-fileset/" class="wikilink">7.1 Source filtering with lib.fileset</a></li>
+<li><a href="/docs/nix/course/advanced-packaging/7-2-makewrapper-your-own-preconfigured-version-of-any-program/" class="wikilink">7.2 makeWrapper: your own preconfigured version of any program</a></li>
+<li><a href="/docs/nix/course/advanced-packaging/7-3-dynamic-patching-with-substituteinplace/" class="wikilink">7.3 Dynamic patching with substituteInPlace</a></li>
+<li><a href="/docs/nix/course/advanced-packaging/7-4-patchshebangs-running-scripts-in-the-nix-sandbox/" class="wikilink">7.4 patchShebangs: running scripts in the Nix sandbox</a></li>
+<li><a href="/docs/nix/course/advanced-packaging/7-5-nix-cross-compilation-with-pkgscross/" class="wikilink">7.5 Nix cross-compilation with pkgsCross</a></li>
+</ul>
+<h3 id="overlays-7-lessons">Overlays — 7 lessons</h3>
+<ul>
+<li><a href="/docs/nix/course/overlays/8-1-the-problem-nixpkgs-overlays-solve/" class="wikilink">8.1 The problem nixpkgs overlays solve</a></li>
+<li><a href="/docs/nix/course/overlays/8-2-overlay-basics-your-first-overlay-nix/" class="wikilink">8.2 Overlay basics: your first overlay.nix</a></li>
+<li><a href="/docs/nix/course/overlays/8-3-surgical-overrides-patch-one-package-without-rebuilding-the-world/" class="wikilink">8.3 Surgical overrides: patch one package without rebuilding the world</a></li>
+<li><a href="/docs/nix/course/overlays/8-4-fixpoint-recursion-how-overlays-really-work/" class="wikilink">8.4 Fixpoint recursion: how overlays really work</a></li>
+<li><a href="/docs/nix/course/overlays/8-5-final-vs-prev-the-two-rule-flavors/" class="wikilink">8.5 final vs prev: the two rule flavors</a></li>
+<li><a href="/docs/nix/course/overlays/8-6-composing-overlays/" class="wikilink">8.6 Composing overlays</a></li>
+<li><a href="/docs/nix/course/overlays/8-7-exercise-patching-across-the-dependency-tree/" class="wikilink">8.7 Exercise: patching across the dependency tree</a></li>
+</ul>
+<h3 id="flakes-10-lessons">Flakes — 10 lessons</h3>
+<ul>
+<li><a href="/docs/nix/course/flakes/9-1-what-flakes-are-and-why-they-exist/" class="wikilink">9.1 What flakes are and why they exist</a></li>
+<li><a href="/docs/nix/course/flakes/9-2-anatomy-of-a-flake-inputs-outputs-and-the-lock-file/" class="wikilink">9.2 Anatomy of a flake: inputs, outputs and the lock file</a></li>
+<li><a href="/docs/nix/course/flakes/9-3-how-to-enable-flakes/" class="wikilink">9.3 How to enable flakes</a></li>
+<li><a href="/docs/nix/course/flakes/9-4-starting-a-flake-from-scratch-with-nix-flake-init/" class="wikilink">9.4 Starting a flake from scratch with nix flake init</a></li>
+<li><a href="/docs/nix/course/flakes/9-5-flake-inputs-in-depth-follows-flake-equals-false-and-lock-file-size/" class="wikilink">9.5 Flake inputs in depth: follows, flake = false and lock file size</a></li>
+<li><a href="/docs/nix/course/flakes/9-6-flake-outputs-in-depth-packages-apps-checks-and-more/" class="wikilink">9.6 Flake outputs in depth: packages, apps, checks and more</a></li>
+<li><a href="/docs/nix/course/flakes/9-7-exercise-flakify-a-real-project/" class="wikilink">9.7 Exercise: flakify a real project</a></li>
+<li><a href="/docs/nix/course/flakes/9-8-real-life-flakes-how-experienced-users-structure-them/" class="wikilink">9.8 Real life flakes: how experienced users structure them</a></li>
+<li><a href="/docs/nix/course/flakes/9-9-anti-patterns-why-you-do-not-need-flake-utils-or-flake-parts/" class="wikilink">9.9 Anti-patterns: why you do not need flake-utils or flake-parts</a></li>
+<li><a href="/docs/nix/course/flakes/9-10-when-to-flake-and-when-not-to/" class="wikilink">9.10 When to flake, and when not to</a></li>
+</ul>
+<h2 id="references">References</h2>
+<ul>
+<li><a href="/docs/nix/course/glossary/" class="wikilink">Glossary</a> — terminology used across the course.</li>
+<li><a href="/docs/nix/course/command-reference/" class="wikilink">Command Reference</a> — command syntax, effects, and safety notes.</li>
+<li><a href="/docs/nix/course/troubleshooting/" class="wikilink">Troubleshooting</a> — diagnostic workflows.</li>
+<li><a href="/docs/nix/course/supplementary-topics/professional-workflows/" class="wikilink">Professional workflows</a> — CI, teams, containers, infrastructure boundaries, and supply-chain context.</li>
+</ul>
+<h2 id="source-policy">Source policy</h2>
+<p>The explanations are written from upstream documentation and source, not copied from any course video. Primary references include <a href="https://nix.dev/" rel="noopener" class="external">nix.dev</a>, the <a href="https://nix.dev/manual/nix/stable/" rel="noopener" class="external">Nix Reference Manual</a>, the <a href="https://nixos.org/manual/nixpkgs/unstable/" rel="noopener" class="external">Nixpkgs manual</a>, the <a href="https://nixos.org/manual/nixos/stable/" rel="noopener" class="external">NixOS manual</a>, and the official <a href="https://github.com/nix-community/nixd" rel="noopener" class="external">nixd</a> and <a href="https://github.com/NixOS/nixfmt" rel="noopener" class="external">nixfmt</a> documentation. See <a href="/docs/nix/references/" class="wikilink">References</a> for additional primary references.</p>
+</div></article></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>References · garden</title>
+<meta name="description" content="Standards, kernel documentation, POSIX references and official manuals behind the Linux and Nix notes.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/nix/references/">
+<meta property="og:title" content="References">
+<meta property="og:description" content="Standards, kernel documentation, POSIX references and official manuals behind the Linux and Nix notes.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/nix/references/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/nix/">Nix and NixOS</a><i>/</i><span>References</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>3 min read</span></div><h1>References</h1><p class="lede">Standards, kernel documentation, POSIX references and official manuals behind the Linux and Nix notes.</p><div class="meta"><span>Tended 11 Dec 2026</span><span class="tags"><a href="/tags/references/">references</a><a href="/tags/manuals/">manuals</a><a href="/tags/specifications/">specifications</a><a href="/tags/standards/">standards</a></span></div></header>
+<div class="prose"><p>Authoritative standards, kernel documentation, POSIX references, and official manuals governing the Linux and Nix systems engineering stack.</p>
+<h2 id="linux-kernel-and-systems-standards">Linux Kernel and Systems Standards</h2>
+<ul>
+<li><strong>Linux Kernel Documentation</strong>:
+<ul>
+<li><a href="https://docs.kernel.org/filesystems/vfs.html" rel="noopener" class="external">The Linux Virtual Filesystem (VFS)</a></li>
+<li><a href="https://docs.kernel.org/filesystems/proc.html" rel="noopener" class="external">procfs Process Information Pseudo-Filesystem</a></li>
+<li><a href="https://docs.kernel.org/filesystems/sysfs.html" rel="noopener" class="external">sysfs The Filesystem for Exporting Kernel Objects</a></li>
+<li><a href="https://docs.kernel.org/admin-guide/cgroup-v2.html" rel="noopener" class="external">Control Groups Version 2 (cgroups v2)</a></li>
+<li><a href="https://docs.kernel.org/gpu/drm-kms.html" rel="noopener" class="external">Direct Rendering Manager (DRM) Graphics Subsystem</a></li>
+<li><a href="https://docs.kernel.org/admin-guide/pm/intel_pstate.html" rel="noopener" class="external">CPU Frequency and Energy Performance Preference (EPP)</a></li>
+<li><a href="https://docs.kernel.org/power/pci.html" rel="noopener" class="external">PCIe Active State Power Management (ASPM)</a></li>
+</ul>
+</li>
+<li><strong>POSIX &amp; Linux Man-Pages</strong>:
+<ul>
+<li><a href="https://man7.org/linux/man-pages/dir_section_2.html" rel="noopener" class="external">Linux Manual Section 2: System Calls</a> (<code>clone</code>, <code>execve</code>, <code>mmap</code>, <code>epoll</code>, <code>pipe2</code>, <code>sendmsg</code>)</li>
+<li><a href="https://man7.org/linux/man-pages/dir_section_7.html" rel="noopener" class="external">Linux Manual Section 7: Standards and Interfaces</a> (<code>namespaces</code>, <code>cgroups</code>, <code>signal</code>, <code>unix</code>, <code>ip</code>)</li>
+<li><a href="https://pubs.opengroup.org/onlinepubs/9699919799/" rel="noopener" class="external">IEEE Std 1003.1 (POSIX Base Specifications)</a></li>
+</ul>
+</li>
+</ul>
+<h2 id="desktop-display-and-audio-protocols">Desktop, Display, and Audio Protocols</h2>
+<ul>
+<li><strong>Wayland Protocol Specifications</strong>:
+<ul>
+<li><a href="https://wayland.freedesktop.org/architecture.html" rel="noopener" class="external">Wayland Core Architecture and Operation</a></li>
+<li><a href="https://wayland.freedesktop.org/docs/book/Protocol.html" rel="noopener" class="external">Wayland Protocol Specification</a></li>
+<li><a href="https://wayland.app/" rel="noopener" class="external">Wayland Explorer Protocol Registry</a> (<code>xdg_shell</code>, <code>wlr_layer_shell_v1</code>, <code>linux_dmabuf_v1</code>)</li>
+<li><a href="https://flatpak.github.io/xdg-desktop-portal/docs/" rel="noopener" class="external">XDG Desktop Portal Specifications</a></li>
+</ul>
+</li>
+<li><strong>Multimedia and Audio</strong>:
+<ul>
+<li><a href="https://docs.pipewire.org/" rel="noopener" class="external">PipeWire Architecture and Media Graph</a></li>
+<li><a href="https://docs.pipewire.org/page_spa.html" rel="noopener" class="external">Simple Plugin Architecture (SPA) Documentation</a></li>
+<li><a href="https://pipewire.pages.freedesktop.org/wireplumber/" rel="noopener" class="external">WirePlumber Session Manager Specification</a></li>
+</ul>
+</li>
+<li><strong>IPC and Service Management</strong>:
+<ul>
+<li><a href="https://dbus.freedesktop.org/doc/dbus-specification.html" rel="noopener" class="external">D-Bus Specification</a></li>
+<li><a href="https://www.freedesktop.org/software/systemd/man/latest/" rel="noopener" class="external">systemd System and Service Manager Manual</a></li>
+</ul>
+</li>
+</ul>
+<h2 id="nix-and-nixos-official-documentation">Nix and NixOS Official Documentation</h2>
+<ul>
+<li><strong>Nix Manuals</strong>:
+<ul>
+<li><a href="https://nix.dev/manual/nix/stable/" rel="noopener" class="external">Nix Reference Manual</a></li>
+<li><a href="https://nix.dev/tutorials/nix-language" rel="noopener" class="external">Nix Language Tutorials</a></li>
+<li><a href="https://nix.dev/concepts/flakes" rel="noopener" class="external">Nix Flakes Reference</a></li>
+<li><a href="https://nix.dev/manual/nix/stable/command-ref/nix-store/gc.html" rel="noopener" class="external">Nix Store Garbage Collection</a></li>
+</ul>
+</li>
+<li><strong>Nixpkgs and NixOS</strong>:
+<ul>
+<li><a href="https://nixos.org/manual/nixpkgs/stable/" rel="noopener" class="external">Nixpkgs Reference Manual (stdenv, builders, hooks)</a></li>
+<li><a href="https://nixos.org/manual/nixos/stable/" rel="noopener" class="external">NixOS System Configuration Manual</a></li>
+<li><a href="https://search.nixos.org/options" rel="noopener" class="external">NixOS Searchable Options Directory</a></li>
+<li><a href="https://search.nixos.org/packages" rel="noopener" class="external">NixOS Searchable Packages Directory</a></li>
+</ul>
+</li>
+</ul>
+<h2 id="academic-literature-theses-and-research-papers">Academic Literature, Theses, and Research Papers</h2>
+<ul>
+<li><strong>Foundational Nix &amp; NixOS Papers</strong>:
+<ul>
+<li>Dolstra, Eelco. <em>The Purely Functional Software Deployment Model</em>. PhD Thesis, Faculty of Science, Utrecht University, 2006.</li>
+<li>Dolstra, Eelco, Löh, Andres, &amp; Pierron, Nicolas. <em>NixOS: A Purely Functional Linux Distribution</em>. Journal of Functional Programming (JFP), 20(5-6):577–615, Cambridge University Press, 2010.</li>
+<li>Dolstra, Eelco &amp; Löh, Andres. <em>NixOS: A Purely Functional Linux Distribution</em>. ACM SIGPLAN ICFP, 2008.</li>
+<li>Dolstra, Eelco, Visser, Eelco, &amp; de Jonge, Merijn. <em>Imposing a Memory Management Discipline on Software Deployment</em>. IEEE ICSE, 2004.</li>
+<li>Dolstra, Eelco. <em>Secure Sharing Between Untrusted Users in a Transparent Source/Binary Deployment Model</em>. IEEE/ACM ASE, 2005.</li>
+</ul>
+</li>
+<li><strong>Modern Critiques and Extensions</strong>:
+<ul>
+<li>Zwinger, Matias. <em>Nix: A Solution With Problems</em>. Bachelor's Thesis, School of Science, Aalto University, Dec 2025.</li>
+<li>Dellaiera, Pol. <em>Reproducibility in Software Engineering</em>. Master's Thesis in Computer Science, Faculty of Sciences, University of Mons, 2024. (DOI: 10.5281/zenodo.12666898).</li>
+<li>Lovelace, Jade. <em>The Postmodern Build System (Updated 2025)</em>. jade.fyi.</li>
+<li>Courtès, Ludovic. <em>Taming the 'stat' Storm with a Loader Cache</em>. GNU Guix Research, 2021.</li>
+</ul>
+</li>
+<li><strong>Build Theory, Reproducibility, and Systems Models</strong>:
+<ul>
+<li>Mokhov, Andrey, Mitchell, Neil, &amp; Peyton Jones, Simon. <em>Build Systems à la Carte</em>. ACM ICFP, 2018.</li>
+<li>Traugott, Steve &amp; Brown, Lance. <em>Why Order Matters: Turing Equivalence in Automated Systems Administration</em>. USENIX LISA '02, 2002.</li>
+<li>Malka, Julien, Zacchiroli, Stefano, &amp; Zimmermann, Théo. <em>Does Functional Package Management Enable Reproducible Builds at Scale? Yes</em>. arXiv:2501.15919, 2025.</li>
+<li>Malka, Julien, Zacchiroli, Stefano, &amp; Zimmermann, Théo. <em>Reproducibility of Build Environments through Space and Time</em>. ACM/IEEE ICSE NIER, 2024.</li>
+<li>Thompson, Ken. <em>Reflections on Trusting Trust</em>. Turing Award Lecture, Communications of the ACM, 27(8):761–763, 1984.</li>
+<li>Essawy, Bakinam T., et al. <em>A Taxonomy for Reproducible and Replicable Research in Environmental Modelling</em>. Environmental Modelling &amp; Software, 134:104753, 2020.</li>
+<li>Lamb, Chris &amp; Zacchiroli, Stefano. <em>Reproducible Builds: Increasing the Integrity of Software Supply Chains</em>. IEEE Software, 39(2):62–70, 2022.</li>
+</ul>
+</li>
+</ul>
+<h2 id="cross-platform-and-alternative-operating-system-specifications">Cross-Platform &amp; Alternative Operating System Specifications</h2>
+<ul>
+<li><strong>macOS / Darwin Subsystem</strong>:
+<ul>
+<li><a href="https://daiderd.com/nix-darwin/" rel="noopener" class="external">nix-darwin Architecture and Manual</a></li>
+<li><a href="https://developer.apple.com/library/archive/documentation/DeveloperTools/Conceptual/DynamicLibraries/" rel="noopener" class="external">Apple Developer: Dynamic Library Programming Topics (Mach-O, dyld, @rpath)</a></li>
+<li><a href="https://man.freebsd.org/cgi/man.cgi?query=synthetic.conf" rel="noopener" class="external">macOS Manual Pages: synthetic.conf(5)</a></li>
+<li><a href="https://man.freebsd.org/cgi/man.cgi?query=install_name_tool" rel="noopener" class="external">macOS Manual Pages: install_name_tool(1)</a></li>
+<li><a href="https://man.freebsd.org/cgi/man.cgi?query=codesign" rel="noopener" class="external">macOS Manual Pages: codesign(1)</a></li>
+</ul>
+</li>
+<li><strong>Windows &amp; Virtualization</strong>:
+<ul>
+<li><a href="https://learn.microsoft.com/en-us/windows/wsl/compare-versions" rel="noopener" class="external">Microsoft Learn: Comparing WSL 1 and WSL 2 Architecture</a></li>
+<li><a href="https://github.com/nix-community/NixOS-WSL" rel="noopener" class="external">NixOS-WSL System Manual</a></li>
+<li><a href="https://learn.microsoft.com/en-us/windows/win32/debug/pe-format" rel="noopener" class="external">Microsoft PE and COFF Specification</a></li>
+<li><a href="https://github.com/microsoft/wslg" rel="noopener" class="external">WSLg Architecture (Wayland / RDP Compositor Bridge)</a></li>
+</ul>
+</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/nix/" class="wikilink">Nix and Linux learning path</a></li>
+<li><a href="/docs/nix/linux/linux-foundations/" class="wikilink">Linux foundations</a></li>
+<li><a href="/docs/nix/linux/netfilter-iptables-and-nftables/" class="wikilink">Netfilter, iptables and nftables</a></li>
+<li><a href="/docs/nix/fundamentals/nix-mental-model/" class="wikilink">Nix Mental Model</a></li>
+<li><a href="/docs/nix/fundamentals/reference-tracking-and-closure-invariants/" class="wikilink">Reference Tracking and Closure Invariants</a></li>
+<li><a href="/docs/nix/fundamentals/content-addressing-trust-and-equivalence-classes/" class="wikilink">Content-Addressing, Trust, and Equivalence Classes</a></li>
+<li><a href="/docs/nix/fundamentals/build-dynamism-ifd-and-incremental-compilation/" class="wikilink">Build Dynamism, IFD, and Incremental Compilation</a></li>
+<li><a href="/docs/nix/fundamentals/reproducible-builds/" class="wikilink">Reproducible builds</a></li>
+<li><a href="/docs/nix/linux/dynamic-linking-and-the-stat-storm/" class="wikilink">Dynamic linking and the stat storm</a></li>
+<li><a href="/docs/nix/nixos/nixos-modules/" class="wikilink">NixOS modules</a></li>
+<li><a href="/docs/nix/other-platforms/nix-on-other-linux-distributions/" class="wikilink">Nix on other Linux distributions</a></li>
+<li><a href="/docs/nix/other-platforms/nix-on-macos/" class="wikilink">Nix on macOS</a></li>
+<li><a href="/docs/nix/other-platforms/nix-on-windows-and-wsl/" class="wikilink">Nix on Windows and WSL</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/linux/netfilter-iptables-and-nftables/">Netfilter, iptables and nftables</a><p>How the kernel hooks, tables and chains filter, route and rewrite packets.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/nix/course/">Nix 101 course</a><p>A 68-lesson course from first commands to flakes and overlays.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/course/troubleshooting/">Nix 101 Troubleshooting Reference</a><p>Start by identifying the phase: shell/command resolution, evaluation, input fetch, derivation instantiation, build, substitution, runtime, or system activation.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/nix/">Nix and Linux learning path</a><p>A route from Linux kernel basics through the Nix language and NixOS to packaging and recovery.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#linux-kernel-and-systems-standards">Linux Kernel and Systems Standards</a></li><li class="l2"><a href="#desktop-display-and-audio-protocols">Desktop, Display, and Audio Protocols</a></li><li class="l2"><a href="#nix-and-nixos-official-documentation">Nix and NixOS Official Documentation</a></li><li class="l2"><a href="#academic-literature-theses-and-research-papers">Academic Literature, Theses, and Research Papers</a></li><li class="l2"><a href="#cross-platform-and-alternative-operating-system-specifications">Cross-Platform &amp; Alternative Operating System Specifications</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 114 63 100 60 74"/><g class="leaves"><ellipse cx="49.8" cy="123.8" rx="12" ry="5.0" transform="rotate(28 49.8 123.8)"/><ellipse cx="71.9" cy="107.1" rx="14" ry="5.9" transform="rotate(-28 71.9 107.1)"/><ellipse cx="46.4" cy="90.4" rx="16" ry="6.7" transform="rotate(28 46.4 90.4)"/><ellipse cx="70.2" cy="77.8" rx="12" ry="5.0" transform="rotate(-28 70.2 77.8)"/></g><ellipse class="bud" cx="60" cy="66" rx="6" ry="10"/></g></svg><p><b>Budding</b>Taking shape.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

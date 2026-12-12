@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cryptography, TLS and PKI · garden</title>
+<meta name="description" content="Symmetric and public-key cryptography, the TLS handshake and how certificates establish trust.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/networking/crypto-and-access/cryptography-tls-and-pki/">
+<meta property="og:title" content="Cryptography, TLS and PKI">
+<meta property="og:description" content="Symmetric and public-key cryptography, the TLS handshake and how certificates establish trust.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/networking/crypto-and-access/cryptography-tls-and-pki/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/networking/">Networking</a><i>/</i><a href="/docs/networking/crypto-and-access/">Cryptography and remote access</a><i>/</i><span>Cryptography, TLS and PKI</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>12 min read</span></div><h1>Cryptography, TLS and PKI</h1><p class="lede">Symmetric and public-key cryptography, the TLS handshake and how certificates establish trust.</p><div class="meta"><span>Tended 11 Dec 2026</span></div></header>
+<div class="prose"><h2 id="why-the-obvious-approach-fails">Why the obvious approach fails</h2>
+<p>In unencrypted transport layer communication, application payloads travel across public and intermediate networks in cleartext. Naive implementations rely either on perimeter defense alone (assuming local networks are intrinsically trustworthy) or on naive custom cryptographic protocols that attempt obscurity rather than provable mathematical guarantees.</p>
+<p>Cleartext protocols such as HTTP, Telnet, and raw FTP expose every byte of traffic to passive wiretapping, packet injection, and Man-in-the-Middle (MitM) alterations at every intermediate Autonomous System (AS), Internet Exchange Point (IXP), ISP edge router, and public Wi-Fi access point. A passive eavesdropper running an unpromiscuous packet capture (<code>tcpdump</code> or Wireshark) can reconstruct authentication tokens, session cookies, database queries, and private payloads without triggering any alert on the sending or receiving host.</p>
+<p>Early cryptographic protocols introduced distinct failure modes:</p>
+<ol>
+<li><strong>Static Key Exchange Without Forward Secrecy</strong>: Protocols relying on static RSA key exchange (RSA encryption of the pre-master secret) allow an adversary who records encrypted network traffic today to retroactively decrypt all historical communications if the server private key is compromised, subpoenaed, or leaked years later.</li>
+<li><strong>Weak Cipher Suites and Compression Traps</strong>: Early TLS implementations permitted export-grade ciphers (40-bit/56-bit DES), RC4 stream ciphers (vulnerable to statistical bias attacks), and TLS-level compression (leading to CRIME and BREACH side-channel oracle attacks where adaptive chosen-plaintext length measurements leak encrypted session cookies).</li>
+<li><strong>Flawed Authentication and Trust Validation</strong>: Naive certificate validation routines frequently verify that a certificate parses structurally while failing to validate the complete cryptographic trust chain, host name match (SAN verification), revocation status, or expiration timestamps, enabling trivial MitM proxying via self-signed or forged intermediate certificates.</li>
+<li><strong>Unencrypted Metadata (SNI Leakage)</strong>: Even when payload data is encrypted over TLS, the cleartext Server Name Indication (SNI) extension in the ClientHello packet exposes the destination domain name to passive network observers and ISP censorship appliances.</li>
+</ol>
+<p>Modern transport security mandates hybrid cryptosystems, strict ephemeral key exchanges with Perfect Forward Secrecy (PFS), authenticated encryption with associated data (AEAD), hierarchical Public Key Infrastructure (PKI), and automated certificate lifecycle management.</p>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                           PLAINTEXT VS TLS PIPELINE                         |
++-----------------------------------------------------------------------------+
+
+[ Naive Plaintext HTTP Pipeline (Port 80) ]
+  Application (HTTP Data) ---&gt; TCP Stream ---&gt; IP Packet ---&gt; Network (Wire)
+  [Vulnerability: Total eavesdropping, MITM payload modification, token theft]
+
+[ Modern Encrypted TLS 1.3 Pipeline (Port 443) ]
+  Application (HTTP Data) 
+          |
+          v
+  [ TLS Record Layer ]
+    + Compression: Disabled (Eliminates CRIME/BREACH)
+    + AEAD Symmetric Encryption: AES-256-GCM / ChaCha20-Poly1305
+    + MAC / Authentication Tag: In-band hardware-accelerated verification
+          |
+          v
+  Encrypted TLS Record (Opaque Ciphertext) ---&gt; TCP Stream ---&gt; IP Packet
+</code></pre>
+<h2 id="how-it-works">How it works</h2>
+<h3 id="symmetric-vs-asymmetric-cryptography">Symmetric vs Asymmetric Cryptography</h3>
+<p>Modern secure network communication uses hybrid cryptography: asymmetric algorithms establish identity and exchange ephemeral shared secrets, while symmetric algorithms encrypt bulk transport data at line rate.</p>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                       HYBRID CRYPTOSYSTEM TAXONOMY                          |
++-----------------------------------------------------------------------------+
+
+1. Asymmetric Cryptography (Public Key Cryptography)
+   + Math Foundations: Discrete Logarithm on Elliptic Curves (Curve25519, P-256) 
+     or Prime Factorization (RSA).
+   + Keys: Distinct Key Pair (Public Key for encryption/verification, Private Key 
+     for decryption/signing).
+   + Computational Cost: High CPU cycles (100x to 1000x slower than symmetric).
+   + Primary Role: Identity verification (Digital Signatures) and Ephemeral Key 
+     Exchange (ECDHE).
+
+2. Symmetric Cryptography (Shared Secret Cryptography)
+   + Math Foundations: Substitution-Permutation Networks (AES) or ARX operations 
+     (ChaCha20).
+   + Keys: Single identical secret key shared between client and server.
+   + Computational Cost: Ultra-low CPU overhead (AES-NI hardware acceleration 
+     achieves &gt;10 GB/s per core).
+   + Primary Role: Bulk payload encryption and integrity verification.
+</code></pre>
+<h4 id="primitive-comparison">Primitive Comparison</h4>
+<ul>
+<li><strong>AES-256-GCM</strong>: Advanced Encryption Standard with 256-bit key in Galois/Counter Mode. Provides Authenticated Encryption with Associated Data (AEAD). Supported directly in silicon by x86-64 <code>AES-NI</code> and ARMv8 Cryptography Extensions.</li>
+<li><strong>ChaCha20-Poly1305</strong>: Stream cipher using a 256-bit key paired with the Poly1305 authenticator. Superior throughput on hardware lacking dedicated AES acceleration (mobile devices, low-power microcontrollers).</li>
+<li><strong>RSA-2048 / RSA-4096</strong>: Relies on the hardness of factoring large composite integers. RSA-2048 is computationally heavy; RSA key transport lacks forward secrecy and is deprecated in TLS 1.3.</li>
+<li><strong>ECC (X25519 / Ed25519 / ECDSA)</strong>: Elliptic Curve Cryptography operating over finite fields (Curve25519 / Ed25519 by Dan Bernstein; NIST P-256). Provides equivalent or superior security to 3072-bit RSA with 256-bit keys, drastically smaller certificates, and microsecond-level signature/verification operations.</li>
+</ul>
+<h3 id="hash-functions-message-authentication-and-digital-signatures">Hash Functions, Message Authentication, and Digital Signatures</h3>
+<p>Cryptographic hash functions provide one-way deterministic compression maps:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Hash</mtext><mo>:</mo><mo stretchy="false">{</mo><mn>0</mn><mo separator="true">,</mo><mn>1</mn><msup><mo stretchy="false">}</mo><mo>∗</mo></msup><mo>→</mo><mo stretchy="false">{</mo><mn>0</mn><mo separator="true">,</mo><mn>1</mn><msup><mo stretchy="false">}</mo><mi>n</mi></msup></mrow><annotation encoding="application/x-tex">\text{Hash}: \{0, 1\}^* \to \{0, 1\}^n</annotation></semantics></math></span>$
+Properties: Pre-image resistance (cannot reverse <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo stretchy="false">(</mo><mi>m</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">H(m)</annotation></semantics></math></span> to <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi></mrow><annotation encoding="application/x-tex">m</annotation></semantics></math></span>), second pre-image resistance (cannot find <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>m</mi><mn>2</mn></msub><mo mathvariant="normal">≠</mo><msub><mi>m</mi><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">m_2 \neq m_1</annotation></semantics></math></span> where <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo stretchy="false">(</mo><msub><mi>m</mi><mn>1</mn></msub><mo stretchy="false">)</mo><mo>=</mo><mi>H</mi><mo stretchy="false">(</mo><msub><mi>m</mi><mn>2</mn></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">H(m_1) = H(m_2)</annotation></semantics></math></span>), and collision resistance (cannot find any arbitrary pair <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mo separator="true">,</mo><mi>y</mi></mrow><annotation encoding="application/x-tex">x, y</annotation></semantics></math></span> where <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo>=</mo><mi>H</mi><mo stretchy="false">(</mo><mi>y</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">H(x) = H(y)</annotation></semantics></math></span>).</p>
+<ul>
+<li><strong>SHA-256 / SHA-384 / SHA-512</strong>: NIST Secure Hash Algorithm 2 family based on Merkle-Damgard construction. Used for certificate signatures, key derivation functions (HKDF), and TLS transcript hashes.</li>
+<li><strong>HMAC (Hash-based Message Authentication Code)</strong>: Combines a secret key with a hash function:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>HMAC</mtext><mo stretchy="false">(</mo><mi>K</mi><mo separator="true">,</mo><mi>m</mi><mo stretchy="false">)</mo><mo>=</mo><mi>H</mi><mo stretchy="false">(</mo><mo stretchy="false">(</mo><msup><mi>K</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup><mo>⊕</mo><mtext>opad</mtext><mo stretchy="false">)</mo><mo>∥</mo><mi>H</mi><mo stretchy="false">(</mo><mo stretchy="false">(</mo><msup><mi>K</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup><mo>⊕</mo><mtext>ipad</mtext><mo stretchy="false">)</mo><mo>∥</mo><mi>m</mi><mo stretchy="false">)</mo><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{HMAC}(K, m) = H((K&#x27; \oplus \text{opad}) \parallel H((K&#x27; \oplus \text{ipad}) \parallel m))</annotation></semantics></math></span>$
+Guarantees both integrity and authenticity against tampering.</li>
+<li><strong>Digital Signatures</strong>: Created by hashing an arbitrary message and encrypting the resulting hash with the sender's private key:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Signature</mtext><mo>=</mo><msub><mtext>Sign</mtext><msub><mi>K</mi><mtext>private</mtext></msub></msub><mo stretchy="false">(</mo><mtext>Hash</mtext><mo stretchy="false">(</mo><mi>m</mi><mo stretchy="false">)</mo><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{Signature} = \text{Sign}_{K_{\text{private}}}(\text{Hash}(m))</annotation></semantics></math></span>$
+Any peer possessing the sender's public key decrypts the signature and verifies that it matches the recomputed hash:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mtext>Verify</mtext><msub><mi>K</mi><mtext>public</mtext></msub></msub><mo stretchy="false">(</mo><mtext>Signature</mtext><mo stretchy="false">)</mo><mo><mover><mo><mo>=</mo></mo><mo stretchy="false" lspace="0em" rspace="0em">?</mo></mover></mo><mtext>Hash</mtext><mo stretchy="false">(</mo><mi>m</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{Verify}_{K_{\text{public}}}(\text{Signature}) \stackrel{?}{=} \text{Hash}(m)</annotation></semantics></math></span>$
+If the verification succeeds, the receiver has mathematical non-repudiation and integrity verification.</li>
+</ul>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                      DIGITAL SIGNATURE PIPELINE                             |
++-----------------------------------------------------------------------------+
+
+[ Sender / Signer ]
+  Payload (m) ---&gt; SHA-256 Hash ---&gt; Digest (32 Bytes)
+                                             |
+  Sender Private Key (Ed25519) ------------&gt; Sign Engine ---&gt; Signature
+                                                                  |
+                                                                  v
+  Transmitted Over Network: [ Payload (m) ] + [ Digital Signature ]
+                                                                  |
+[ Receiver / Verifier ]                                           |
+  Payload (m) ---&gt; SHA-256 Hash ---&gt; Recomputed Digest            |
+                                             |                    |
+  Sender Public Key (Ed25519) -------------&gt; Verify Engine &lt;------+
+                                             |
+                         Matches? -----------&gt; Identity &amp; Integrity Validated
+</code></pre>
+<h3 id="public-key-infrastructure-pki-and-certificate-trust-chains">Public Key Infrastructure (PKI) and Certificate Trust Chains</h3>
+<p>PKI resolves the fundamental public key distribution dilemma: how does a client verify that a given public key belongs to <code>example.com</code> and not an active attacker?</p>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                        PKI CERTIFICATE TRUST CHAIN                          |
++-----------------------------------------------------------------------------+
+
+  +-------------------------------------------------------+
+  |                   Root CA Certificate                 |
+  |  - Subject: DigiCert Global Root G2                   |
+  |  - Issuer:  DigiCert Global Root G2 (Self-Signed)     |
+  |  - Public Key: Root Public Key                        |
+  |  - Storage: Pre-installed in OS / Browser Trust Store |
+  +-------------------------------------------------------+
+                             |
+                             | Signs with Root Private Key
+                             v
+  +-------------------------------------------------------+
+  |              Intermediate CA Certificate              |
+  |  - Subject: DigiCert Global TLS RSA4096 SHA256 2020   |
+  |  - Issuer:  DigiCert Global Root G2                   |
+  |  - Public Key: Intermediate Public Key                |
+  |  - Sent by Web Server during TLS Handshake            |
+  +-------------------------------------------------------+
+                             |
+                             | Signs with Intermediate Private Key
+                             v
+  +-------------------------------------------------------+
+  |             End-Entity (Leaf) Certificate             |
+  |  - Subject: CN = example.com                          |
+  |  - SAN (Subject Alt Name): example.com, *.example.com |
+  |  - Issuer:  DigiCert Global TLS RSA4096 SHA256 2020   |
+  |  - Public Key: Web Server Public Key                  |
+  |  - Sent by Web Server during TLS Handshake            |
+  +-------------------------------------------------------+
+</code></pre>
+<ol>
+<li><strong>Root Certificate Authority (Root CA)</strong>: The cryptographic anchor of trust. Root certificates are self-signed and stored directly in the operating system or browser local trust database (<code>/etc/ssl/certs/ca-certificates.crt</code> on Linux, Mozilla NSS store). Root private keys are kept offline in hardware security modules (HSMs) inside air-gapped physical vaults.</li>
+<li><strong>Intermediate Certificate Authority</strong>: Root CAs issue intermediate certificates to handle daily operational certificate issuance. If an intermediate key is compromised, only that branch is revoked, leaving the root anchor intact.</li>
+<li><strong>End-Entity (Leaf) Certificate</strong>: Issued to the domain owner. Contains the server's public key, Subject Alternative Names (SAN), validity dates, key usage constraints, and the cryptographic signature of the issuing intermediate CA.</li>
+<li><strong>Certificate Revocation</strong>:
+<ul>
+<li><strong>CRL (Certificate Revocation List)</strong>: Static signed list of revoked serial numbers downloaded periodically by clients. Unscalable and high latency.</li>
+<li><strong>OCSP (Online Certificate Status Protocol)</strong>: Real-time client query to CA responding with certificate status. Creates privacy leakage (CA tracks user browsing) and introduces connection blocking.</li>
+<li><strong>OCSP Stapling</strong>: The web server periodically queries the CA's OCSP responder, caches the cryptographically signed time-stamped proof, and staples it directly into the TLS handshake (<code>CertificateStatus</code> message). Eliminates client-side CA queries, protects client privacy, and prevents connection latency.</li>
+</ul>
+</li>
+</ol>
+<h3 id="tls-evolution-and-detailed-tls-1-3-handshake">TLS Evolution and Detailed TLS 1.3 Handshake</h3>
+<p>The TLS protocol evolved from insecure early standards to TLS 1.3 (RFC 8446):</p>
+<ul>
+<li><strong>SSL 2.0 / SSL 3.0</strong>: Deprecated, completely broken (POODLE, export ciphers).</li>
+<li><strong>TLS 1.0 (1999) / TLS 1.1 (2006)</strong>: Deprecated globally in 2020 (vulnerable to BEAST, CBC padding oracles, MD5/SHA-1 collisions).</li>
+<li><strong>TLS 1.2 (2008)</strong>: Introduced SHA-256, AEAD ciphers. Required 2 Round-Trip Times (2-RTT) for a full handshake and permitted legacy, non-PFS cipher suites.</li>
+<li><strong>TLS 1.3 (2018)</strong>: Reduced handshake latency to 1-RTT (and 0-RTT for resumption). Eliminated static RSA key transport, custom DH parameters, CBC mode ciphers, and insecure hashing algorithms. Enforced Perfect Forward Secrecy via mandatory Ephemeral Diffie-Hellman (ECDHE / DHE).</li>
+</ul>
+<pre class="code"><code>+-----------------------------------------------------------------------------+
+|                     TLS 1.3 FULL HANDSHAKE (1-RTT)                          |
++-----------------------------------------------------------------------------+
+
+Client                                                              Server
+  |                                                                   |
+  | 1. ClientHello                                                    |
+  |    + Supported TLS Versions: [1.3]                                |
+  |    + Supported Cipher Suites: [TLS_AES_256_GCM_SHA384, ...]       |
+  |    + KeyShare Extension: Client Public Key Share (X25519)         |
+  |    + Server Name Indication (SNI): &quot;api.example.com&quot;              |
+  |    + Supported Groups: [X25519, secp256r1]                        |
+  | ----------------------------------------------------------------&gt; |
+  |                                                                   |
+  |                     [ Server Computes Ephemeral Shared Secret ]   |
+  |                     [ Derives Handshake Traffic Keys          ]   |
+  |                                                                   |
+  | 2. ServerHello                                                    |
+  |    + Selected TLS Version: 1.3                                    |
+  |    + Selected Cipher Suite: TLS_AES_256_GCM_SHA384                |
+  |    + KeyShare Extension: Server Public Key Share (X25519)         |
+  |    { EncryptedExtensions }                                        |
+  |    { CertificateRequest } (Optional: Mutual TLS)                  |
+  |    { Certificate } (Server Leaf + Intermediate Chain)             |
+  |    { CertificateVerify } (Signature over Handshake Transcript)    |
+  |    { Finished } (HMAC over entire Handshake Transcript)           |
+  | &lt;---------------------------------------------------------------- |
+  |                                                                   |
+  | [ Client Computes Ephemeral Shared Secret ]                       |
+  | [ Derives Handshake Traffic Keys          ]                       |
+  | [ Validates Certificate Chain &amp; Signature ]                       |
+  | [ Validates Server Finished HMAC          ]                       |
+  | [ Derives Application Traffic Keys        ]                       |
+  |                                                                   |
+  | 3. { Finished } (HMAC over Transcript)                            |
+  | ----------------------------------------------------------------&gt; |
+  |                                                                   |
+  | === APPLICATION DATA TRAFFIC (Encrypted with Application Keys) ===|
+  | &lt;===============================================================&gt; |
+</code></pre>
+<p><em>Note: Curly braces <code>{ ... }</code> indicate messages encrypted using ephemeral handshake keys derived from the key share.</em></p>
+<h4 id="handshake-cryptographic-derivation-hkdf-pipeline">Handshake Cryptographic Derivation (HKDF Pipeline)</h4>
+<ol>
+<li>Both client and server exchange ephemeral public shares (<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>g</mi><mi>x</mi></msup></mrow><annotation encoding="application/x-tex">g^x</annotation></semantics></math></span> and <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>g</mi><mi>y</mi></msup></mrow><annotation encoding="application/x-tex">g^y</annotation></semantics></math></span>) in the <code>ClientHello</code> and <code>ServerHello</code>.</li>
+<li>Both peers calculate the shared Diffie-Hellman secret:
+$<span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Z</mi><mo>=</mo><mo stretchy="false">(</mo><msup><mi>g</mi><mi>y</mi></msup><msup><mo stretchy="false">)</mo><mi>x</mi></msup><mo>=</mo><mo stretchy="false">(</mo><msup><mi>g</mi><mi>x</mi></msup><msup><mo stretchy="false">)</mo><mi>y</mi></msup><mo>=</mo><msup><mi>g</mi><mrow><mi>x</mi><mi>y</mi></mrow></msup></mrow><annotation encoding="application/x-tex">Z = (g^y)^x = (g^x)^y = g^{xy}</annotation></semantics></math></span>$</li>
+<li>The shared secret <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Z</mi></mrow><annotation encoding="application/x-tex">Z</annotation></semantics></math></span> is fed into the HMAC-based Extract-and-Expand Key Derivation Function (HKDF, RFC 5869) along with transcript hashes to derive:
+<ul>
+<li><code>client_handshake_traffic_secret</code> and <code>server_handshake_traffic_secret</code></li>
+<li><code>client_application_traffic_secret_0</code> and <code>server_application_traffic_secret_0</code></li>
+</ul>
+</li>
+<li>Because <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi></mrow><annotation encoding="application/x-tex">x</annotation></semantics></math></span> and <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>y</mi></mrow><annotation encoding="application/x-tex">y</annotation></semantics></math></span> are discarded from memory immediately after key derivation, an attacker compromising the server's long-term identity key cannot compute <span class="katex"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>g</mi><mrow><mi>x</mi><mi>y</mi></mrow></msup></mrow><annotation encoding="application/x-tex">g^{xy}</annotation></semantics></math></span> or decrypt past recorded traffic (Perfect Forward Secrecy).</li>
+</ol>
+<h3 id="server-name-indication-sni-and-encrypted-client-hello-ech">Server Name Indication (SNI) and Encrypted Client Hello (ECH)</h3>
+<ul>
+<li><strong>SNI (RFC 6066)</strong>: TLS extension in the <code>ClientHello</code> specifying the hostname the client wishes to contact. Allows a single server IP and load balancer to host thousands of virtual hosts with distinct TLS certificates. However, SNI is transmitted before encryption is established, leaking the destination host to intermediate firewalls and ISPs.</li>
+<li><strong>ECH (Encrypted Client Hello, RFC 9460)</strong>: Splits the <code>ClientHello</code> into an outer cleartext packet (containing an innocuous public-facing domain name) and an inner encrypted packet (containing the true sensitive SNI, ALPN, and headers). The client encrypts the inner packet using a public key retrieved from the domain's DNS <code>HTTPS</code> / <code>SVCB</code> resource record via DNS-over-HTTPS (DoH).</li>
+</ul>
+<h3 id="https-and-hsts">HTTPS and HSTS</h3>
+<ul>
+<li><strong>HTTPS Architecture</strong>: HTTPS is standard HTTP encapsulated directly inside a TLS record session on TCP port 443. The TCP handshake executes first, followed immediately by the TLS handshake, followed by HTTP request/response framing.</li>
+<li><strong>HSTS (HTTP Strict Transport Security, RFC 6797)</strong>: HTTP response header informing user agents that the domain must exclusively be accessed over HTTPS for a specified duration:<pre class="code"><code>Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+</code></pre>
+Prevents SSL-stripping attacks (such as <code>sslstrip</code>) where an active attacker intercepts an initial cleartext HTTP 301 redirect and proxies unencrypted traffic to the user while maintaining HTTPS with the upstream server. The <code>preload</code> directive embeds the domain directly into browser source code distributions.</li>
+</ul>
+<h2 id="trade-offs">Trade-offs</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Dimension</th>
+<th style="text-align:left">RSA Key Exchange (Legacy)</th>
+<th style="text-align:left">ECDHE (TLS 1.2 / TLS 1.3)</th>
+<th style="text-align:left">TLS 1.2 Full Handshake</th>
+<th style="text-align:left">TLS 1.3 Full Handshake</th>
+<th style="text-align:left">TLS 1.3 0-RTT Resumption</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>Forward Secrecy</strong></td>
+<td style="text-align:left">Zero (Past traffic decodable upon key loss)</td>
+<td style="text-align:left">Complete (PFS via ephemeral curve points)</td>
+<td style="text-align:left">Supported (if ECDHE selected)</td>
+<td style="text-align:left">Mandatory (PFS enforced by standard)</td>
+<td style="text-align:left">Ephemeral on fresh connections; vulnerable to replay on 0-RTT data</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Handshake Latency</strong></td>
+<td style="text-align:left">2-RTT</td>
+<td style="text-align:left">2-RTT</td>
+<td style="text-align:left">2 Round Trips (2-RTT)</td>
+<td style="text-align:left">1 Round Trip (1-RTT)</td>
+<td style="text-align:left">0 Round Trips (Early application data sent with ClientHello)</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>CPU Cost</strong></td>
+<td style="text-align:left">High (Modular exponentiation on 2048/4096-bit primes)</td>
+<td style="text-align:left">Minimal (Curve25519 optimized arithmetic)</td>
+<td style="text-align:left">Moderate (Multiple signature validations &amp; renegotiations)</td>
+<td style="text-align:left">Optimized (Streamlined state machine, AEAD only)</td>
+<td style="text-align:left">Lowest initial CPU cost for resumed connections</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Replay Attack Resistance</strong></td>
+<td style="text-align:left">Protected by handshake nonce</td>
+<td style="text-align:left">Protected by handshake nonce</td>
+<td style="text-align:left">Protected by stateful handshake sequence</td>
+<td style="text-align:left">Protected by stateful handshake sequence</td>
+<td style="text-align:left">Vulnerable to network replay of early data unless anti-replay cache active</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Certificate Inspection</strong></td>
+<td style="text-align:left">Plaintext leaf cert sent over wire</td>
+<td style="text-align:left">Plaintext leaf cert sent over wire</td>
+<td style="text-align:left">Plaintext leaf cert sent over wire</td>
+<td style="text-align:left">Leaf cert encrypted under handshake keys</td>
+<td style="text-align:left">Leaf cert encrypted under handshake keys</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="pitfalls">Pitfalls</h2>
+<h3 id="the-0-rtt-early-data-replay-vulnerability">The 0-RTT Early Data Replay Vulnerability</h3>
+<ul>
+<li><strong>Trap</strong>: TLS 1.3 introduces 0-RTT resumption, allowing clients resuming a previous session to transmit HTTP request payloads in the first flight (<code>ClientHello</code>). An adversary recording this flight can replay the packet identically to the server multiple times. If the early data contains non-idempotent HTTP methods (<code>POST /api/v1/transfer_funds</code>), the server executes the transaction repeatedly.</li>
+<li><strong>Fix</strong>: Disallow 0-RTT for state-mutating requests. Restrict early data handling strictly to idempotent safe HTTP requests (<code>GET</code>, <code>HEAD</code>, <code>OPTIONS</code>). Configure reverse proxies (Nginx / Cloudflare) to pass the header <code>Early-Data: 1</code> to upstream backends, which reject mutating state if the header is present.</li>
+</ul>
+<h3 id="intermediate-ca-chain-incompleteness">Intermediate CA Chain Incompleteness</h3>
+<ul>
+<li><strong>Trap</strong>: System administrators frequently install only the leaf certificate in their web server configuration, omitting the issuing intermediate CA certificate. Browsers with cached intermediate certificates connect successfully, but clean browser installations, curl scripts, mobile apps, and automated API clients fail with <code>SSL_ERROR_UNKNOWN_CA_ALERT</code> or <code>curl: (60) SSL certificate problem: unable to get local issuer certificate</code>.</li>
+<li><strong>Fix</strong>: Always bundle the full certificate chain in the server configuration (<code>fullchain.pem</code> in Let's Encrypt / Certbot). Verify external chain completion using OpenSSL:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">openssl</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> s_client</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -connect</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> example.com:443</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -servername</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> example.com</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -showcerts</span></span>
+<span class="line"></span></code></pre>Ensure the output displays both the leaf certificate and intermediate certificates terminating at a recognized root.</li>
+</ul>
+<h3 id="sni-mismatch-on-multi-tenant-ip-addresses">SNI Mismatch on Multi-Tenant IP Addresses</h3>
+<ul>
+<li><strong>Trap</strong>: Connecting to a virtual-hosted HTTPS service without explicitly setting the SNI extension results in the server returning the default fallback certificate, causing hostname mismatch errors (<code>ERR_CERT_COMMON_NAME_INVALID</code>).</li>
+<li><strong>Fix</strong>: Ensure CLI tools and client code explicitly pass the Server Name Indication header. In <code>curl</code>, SNI is sent automatically based on the URL hostname; when overriding DNS or testing IP addresses directly, use the <code>--resolve</code> flag rather than replacing the URL host:<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># INCORRECT (Triggers fallback certificate mismatch):</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">curl</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> https://203.0.113.10/</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -H</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "Host: api.example.com"</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># CORRECT (Sends SNI matching hostname):</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">curl</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> https://api.example.com/</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --resolve</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> api.example.com:443:203.0.113.10</span></span>
+<span class="line"></span></code></pre></li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><strong>Parent Hub</strong>: <a href="/docs/networking/" class="wikilink">Networking</a></li>
+<li><strong>Reference Directory</strong>: <a href="/docs/networking/networking-glossary-and-reference/" class="wikilink">Networking glossary and reference</a></li>
+<li><strong>Transport Primitives</strong>: <a href="/docs/networking/transport/tcp/" class="wikilink">TCP</a></li>
+<li><strong>Reverse Proxying &amp; Edge Termination</strong>: <a href="/docs/networking/firewalls/port-forwarding-reverse-proxies-and-tunnels/" class="wikilink">Port forwarding, reverse proxies and tunnels</a></li>
+<li><strong>Remote Access Cryptography</strong>: <a href="/docs/networking/crypto-and-access/ssh-and-hardened-remote-access/" class="wikilink">SSH and hardened remote access</a></li>
+<li><strong>Mesh &amp; Overlay Cryptography</strong>: <a href="/docs/networking/crypto-and-access/vpns-wireguard-and-tailscale/" class="wikilink">VPNs, WireGuard and Tailscale</a></li>
+<li><strong>Production Server Deployment</strong>: <a href="/docs/networking/administration/web-servers-and-container-networking/" class="wikilink">Web servers and container networking</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/troubleshooting/common-networking-myths/">Common networking myths</a><p>Popular beliefs about networking that are wrong, and what is true instead.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/dns/dns-resolution-caching-and-security/">DNS resolution, caching and security</a><p>How a lookup is resolved step by step, where it is cached, and how DNS is attacked and protected.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/threats/network-attacks-and-defenses/">Network attacks and defenses</a><p>Common attack types against networks and hosts, and the controls that stop them.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/docs/networking/">Networking</a><p>A path from Ethernet and IP through DNS, firewalls and cryptography to troubleshooting and NixOS administration.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/crypto-and-access/ssh-and-hardened-remote-access/">SSH and hardened remote access</a><p>How SSH works, how to manage keys, and the server settings that make remote administration safe.</p></div></li><li><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><div><a href="/docs/networking/administration/web-servers-and-container-networking/">Web servers and container networking</a><p>Putting a reverse proxy and TLS in front of applications, and how containers fit into host networking.</p></div></li></ul></section>
+</article><div class="rail"><nav class="toc" aria-label="On this page"><h2>On this page</h2><ul><li class="l2"><a href="#why-the-obvious-approach-fails">Why the obvious approach fails</a></li><li class="l2"><a href="#how-it-works">How it works</a></li><li class="l3"><a href="#symmetric-vs-asymmetric-cryptography">Symmetric vs Asymmetric Cryptography</a></li><li class="l3"><a href="#hash-functions-message-authentication-and-digital-signatures">Hash Functions, Message Authentication, and Digital Signatures</a></li><li class="l3"><a href="#public-key-infrastructure-pki-and-certificate-trust-chains">Public Key Infrastructure (PKI) and Certificate Trust Chains</a></li><li class="l3"><a href="#tls-evolution-and-detailed-tls-1-3-handshake">TLS Evolution and Detailed TLS 1.3 Handshake</a></li><li class="l3"><a href="#server-name-indication-sni-and-encrypted-client-hello-ech">Server Name Indication (SNI) and Encrypted Client Hello (ECH)</a></li><li class="l3"><a href="#https-and-hsts">HTTPS and HSTS</a></li><li class="l2"><a href="#trade-offs">Trade-offs</a></li><li class="l2"><a href="#pitfalls">Pitfalls</a></li><li class="l3"><a href="#the-0-rtt-early-data-replay-vulnerability">The 0-RTT Early Data Replay Vulnerability</a></li><li class="l3"><a href="#intermediate-ca-chain-incompleteness">Intermediate CA Chain Incompleteness</a></li><li class="l3"><a href="#sni-mismatch-on-multi-tenant-ip-addresses">SNI Mismatch on Multi-Tenant IP Addresses</a></li><li class="l2"><a href="#related">Related</a></li></ul></nav><div class="plant"><svg viewBox="0 0 120 150" aria-hidden="true"><path class="soil" d="M26 144q34-12 68 0"/><g class="psway"><path class="stem" d="M60 142C58 99 63 85 60 44"/><g class="leaves"><ellipse cx="49.8" cy="125.8" rx="12" ry="5.0" transform="rotate(28 49.8 125.8)"/><ellipse cx="71.9" cy="111.1" rx="14" ry="5.9" transform="rotate(-28 71.9 111.1)"/><ellipse cx="46.4" cy="96.4" rx="16" ry="6.7" transform="rotate(28 46.4 96.4)"/><ellipse cx="70.2" cy="83.8" rx="12" ry="5.0" transform="rotate(-28 70.2 83.8)"/><ellipse cx="48.1" cy="69.1" rx="14" ry="5.9" transform="rotate(28 48.1 69.1)"/><ellipse cx="73.6" cy="54.4" rx="16" ry="6.7" transform="rotate(-28 73.6 54.4)"/></g><g class="bloom"><circle cx="69.0" cy="34.0" r="6.5"/><circle cx="64.5" cy="41.8" r="6.5"/><circle cx="55.5" cy="41.8" r="6.5"/><circle cx="51.0" cy="34.0" r="6.5"/><circle cx="55.5" cy="26.2" r="6.5"/><circle cx="64.5" cy="26.2" r="6.5"/><circle class="eye" cx="60" cy="34" r="4.5"/></g></g></svg><p><b>Evergreen</b>Settled. Tended when needed.</p></div></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item" href="/" aria-label="Garden" data-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg></a><i class="dock-sep"></i><a class="dock-item" href="/docs/" aria-label="Docs" data-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></a><a class="dock-item" href="/blog/" aria-label="Blog" data-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg></a><a class="dock-item" href="/projects/" aria-label="Projects" data-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></a><a class="dock-item" href="/map/" aria-label="Map" data-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>
