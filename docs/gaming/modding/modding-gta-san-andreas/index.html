@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Modding GTA San Andreas · garden</title>
+<meta name="description" content="GTA San Andreas runs here through Lutris, UMU and GE-Proton.">
+<link rel="canonical" href="https://garden.realdhiru.me/docs/gaming/modding/modding-gta-san-andreas/">
+<meta property="og:title" content="Modding GTA San Andreas">
+<meta property="og:description" content="GTA San Andreas runs here through Lutris, UMU and GE-Proton.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/docs/gaming/modding/modding-gta-san-andreas/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/docs/">Docs</a><i>/</i><a href="/docs/gaming/">Linux gaming</a><i>/</i><a href="/docs/gaming/modding/">Modding</a><i>/</i><span>Modding GTA San Andreas</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Docs">
+<header><div class="kicker"><span class="stage stage-evergreen" title="Evergreen"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-4"/><path d="m12 2 6 8h-3l4 6H5l4-6H6z"/></svg></span><span>Evergreen</span><i>·</i><span>7 min read</span></div><h1>Modding GTA San Andreas</h1><div class="meta"><span>Tended 15 Dec 2026</span></div></header>
+<div class="prose"><p>GTA San Andreas runs here through Lutris, UMU and GE-Proton. Mods are the same files Windows players use. This note records the exact set, why each one is there, how it loads under Wine, and how to check that it loaded. The short version for reading is <a href="/blog/gta-san-andreas-on-nixos-modded-properly/" class="wikilink">GTA San Andreas on NixOS, modded properly</a>.</p>
+<h2 id="requirements">Requirements</h2>
+<ul>
+<li><strong>Executable:</strong> the original 1.0 US <code>gta_sa.exe</code>, 14,383,616 bytes. Almost every plugin patches fixed addresses in that build. Steam and Rockstar Launcher builds must be downgraded first.</li>
+<li><strong>Runner:</strong> GE-Proton through <code>umu-run</code>, launched by Lutris. Nothing below needs a special runner.</li>
+<li><strong>GPU budget:</strong> an Intel Iris Xe iGPU. Every mod in this set is light; shader overhauls are left out on purpose (see Left out below).</li>
+</ul>
+<h2 id="folder-layout">Folder layout</h2>
+<pre class="code"><code>Grand Theft Auto - San Andreas/
+  gta_sa.exe            1.0 US
+  vorbisFile.dll        ASI loader (replaces the game's own vorbisFile.dll)
+  vorbisHooked.dll      the game's original vorbisFile.dll, renamed by the loader
+  CLEO.asi              CLEO 5 library
+  bass.dll              2.4.18, shipped with CLEO 5 for SA.Audio.cleo
+  cleo/                 .cs scripts, cleo_plugins/, .config/sa.json
+  scripts/              .asi plugins and their .ini files
+  modloader/            one folder per mod; modloader.ini; modloader.log
+  data/script/main.scm  original
+</code></pre>
+<h2 id="load-order">Load order</h2>
+<figure class="diagram diagram-flow"><div class="d-row"><span class="d-node">Startup: gta_sa.exe</span><svg class="d-arrow" viewBox="0 0 24 12" aria-hidden="true"><path d="M1 6h20m-5-5 5 5-5 5"/></svg><span class="d-node">vorbisFile.dll<small>ASI loader</small></span><svg class="d-arrow" viewBox="0 0 24 12" aria-hidden="true"><path d="M1 6h20m-5-5 5 5-5 5"/></svg><span class="d-node hl">.asi in game folder and scripts/</span><svg class="d-arrow" viewBox="0 0 24 12" aria-hidden="true"><path d="M1 6h20m-5-5 5 5-5 5"/></svg><span class="d-node">modloader.asi</span><svg class="d-arrow" viewBox="0 0 24 12" aria-hidden="true"><path d="M1 6h20m-5-5 5 5-5 5"/></svg><span class="d-node">modloader/&lt;mod&gt;/*.asi and data files</span></div></figure>
+<p>The ASI loader loads every <code>.asi</code> in the game folder and in <code>scripts/</code>. <code>modloader.asi</code> is one of those; it then loads plugins and data from each folder under <code>modloader/</code>. Files packed inside a mod's <code>.img</code> have the lowest priority, so loose <code>.dff</code>, <code>.txd</code>, <code>.col</code> and <code>.ifp</code> files from any other mod override them.</p>
+<h2 id="installed-mods">Installed mods</h2>
+<h3 id="plugins-and-loaders">Plugins and loaders</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Mod</th>
+<th style="text-align:left">Version</th>
+<th style="text-align:left">Where</th>
+<th style="text-align:left">Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">Silent's ASI Loader</td>
+<td style="text-align:left">2014 build</td>
+<td style="text-align:left"><code>vorbisFile.dll</code></td>
+<td style="text-align:left">MixMods Essentials Pack</td>
+</tr>
+<tr>
+<td style="text-align:left">Mod Loader</td>
+<td style="text-align:left">0.3.7</td>
+<td style="text-align:left"><code>scripts/modloader.asi</code></td>
+<td style="text-align:left">MixMods</td>
+</tr>
+<tr>
+<td style="text-align:left">Open Limit Adjuster</td>
+<td style="text-align:left">current</td>
+<td style="text-align:left"><code>modloader/Open Limit Adjuster/</code></td>
+<td style="text-align:left">MixMods</td>
+</tr>
+<tr>
+<td style="text-align:left">CLEO</td>
+<td style="text-align:left">5.5.1</td>
+<td style="text-align:left"><code>CLEO.asi</code>, <code>cleo/</code></td>
+<td style="text-align:left">GitHub <code>cleolibrary/CLEO5</code>, asset <code>SA.CLEO-v5.5.1.zip</code></td>
+</tr>
+<tr>
+<td style="text-align:left">SilentPatch</td>
+<td style="text-align:left">1.1 build 34.1</td>
+<td style="text-align:left"><code>scripts/SilentPatchSA.asi</code></td>
+<td style="text-align:left">GitHub <code>CookiePLMonster/SilentPatch</code>, tag <code>1.1-BUILD34.1-SA</code></td>
+</tr>
+<tr>
+<td style="text-align:left">FramerateVigilante</td>
+<td style="text-align:left">2022</td>
+<td style="text-align:left"><code>scripts/</code></td>
+<td style="text-align:left">MixMods</td>
+</tr>
+<tr>
+<td style="text-align:left">GInputSA</td>
+<td style="text-align:left">2016</td>
+<td style="text-align:left"><code>scripts/</code></td>
+<td style="text-align:left">controller support; only needed with a gamepad</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="visual">Visual</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Mod</th>
+<th style="text-align:left">Version</th>
+<th style="text-align:left">Where</th>
+<th style="text-align:left">What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">SkyGFX Extended</td>
+<td style="text-align:left">1.7</td>
+<td style="text-align:left"><code>modloader/SkyGFX/</code></td>
+<td style="text-align:left">PS2 lighting and reflections, wind shader, stochastic texturing</td>
+</tr>
+<tr>
+<td style="text-align:left">Proper Fixes</td>
+<td style="text-align:left">2.1.1 standard</td>
+<td style="text-align:left"><code>modloader/Proper Fixes/</code></td>
+<td style="text-align:left">over 5,000 map, texture, model and lighting fixes; includes HQ palms, Wind Project models, LOD vegetation, Proper Radar</td>
+</tr>
+<tr>
+<td style="text-align:left">Project2DFX</td>
+<td style="text-align:left">5.0.0</td>
+<td style="text-align:left"><code>modloader/Project2DFX/</code></td>
+<td style="text-align:left">distant lights and coronas</td>
+</tr>
+<tr>
+<td style="text-align:left">WidescreenFix</td>
+<td style="text-align:left">2026-10 build</td>
+<td style="text-align:left"><code>scripts/GTASA.WidescreenFix.*</code></td>
+<td style="text-align:left">16:9 HUD, radar and FOV; SMAA</td>
+</tr>
+<tr>
+<td style="text-align:left">Atmosphere Interface Pack</td>
+<td style="text-align:left"></td>
+<td style="text-align:left"><code>modloader/</code></td>
+<td style="text-align:left">HUD, menu and radar art</td>
+</tr>
+<tr>
+<td style="text-align:left">FixBlackRoads</td>
+<td style="text-align:left">2015</td>
+<td style="text-align:left"><code>scripts/</code></td>
+<td style="text-align:left">not yet tested against SkyGFX; may be redundant</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="sound">Sound</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Mod</th>
+<th style="text-align:left">Where</th>
+<th style="text-align:left">What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">UncompressedSFX</td>
+<td style="text-align:left"><code>modloader/UncompressedSFX/</code></td>
+<td style="text-align:left">sound effects at original quality</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="configuration-that-matters">Configuration that matters</h2>
+<ul>
+<li><strong>SkyGFX:</strong> Proper Fixes needs <code>buildingPipe=PS2</code> in <code>modloader/SkyGFX/skygfx1.ini</code>, which is the default. Without SkyGFX Extended or Proper Shaders, its fixed models render wrong.</li>
+<li><strong>WidescreenFix:</strong> the 2026 build changed its keys. <code>RadarWidthScale</code> and <code>RadarHeightScale</code> became <code>RadarWidth</code> (85.5) and <code>RadarHeight</code> (78.0). <code>HudWidthScale</code> and <code>HudHeightScale</code> default to 0.8. New: <code>SMAA = 1</code>, <code>FullscreenMap = 1</code>, <code>HQRadarDisc = 1</code>. Do not copy an old <code>.ini</code> over the new one; start from the shipped file.</li>
+<li><strong>SilentPatch:</strong> build 34 adds <code>UseDesktopRefreshRate=1</code>.</li>
+<li><strong>Mod Loader:</strong> <code>IgnoreAllMods = true</code> in <code>modloader/modloader.ini</code> disables every mod folder at once, for checking what the plain game looks like. It does not disable <code>.asi</code> files in <code>scripts/</code>.</li>
+</ul>
+<h2 id="upgrading-cleo-4-to-cleo-5">Upgrading CLEO 4 to CLEO 5</h2>
+<ol>
+<li>Remove <code>scripts/cleo.asi</code> (CLEO 4.3).</li>
+<li>Remove the CLEO 4 plugins <code>cleo/FileSystemOperations.cleo</code>, <code>cleo/IniFiles.cleo</code> and <code>cleo/IntOperations.cleo</code>. CLEO 5 ships replacements in <code>cleo/cleo_plugins/SA.*.cleo</code>.</li>
+<li>Unzip <code>SA.CLEO-v5.5.1.zip</code> into the game folder. Use the archive without an ASI loader when one is already installed.</li>
+<li>Scripts written for CLEO 4 usually run as they are. If one misbehaves, rename <code>.cs</code> to <code>.cs4</code> to run it in CLEO 4 compatibility mode.</li>
+</ol>
+<h2 id="getting-the-files">Getting the files</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Host</th>
+<th style="text-align:left">Scriptable</th>
+<th style="text-align:left">How</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">GitHub releases</td>
+<td style="text-align:left">yes</td>
+<td style="text-align:left"><code>curl -L -o file.zip https://github.com/&lt;owner&gt;/&lt;repo&gt;/releases/download/&lt;tag&gt;/&lt;asset&gt;</code></td>
+</tr>
+<tr>
+<td style="text-align:left">Google Drive (MixMods packs)</td>
+<td style="text-align:left">yes</td>
+<td style="text-align:left">see below</td>
+</tr>
+<tr>
+<td style="text-align:left">ShareMods, LibertyCity</td>
+<td style="text-align:left">no</td>
+<td style="text-align:left">Cloudflare check or JavaScript download button; use a browser</td>
+</tr>
+</tbody>
+</table></div>
+<p>Google Drive serves large files after a virus-scan warning page. <code>confirm=t</code> skips it:</p>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">curl</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -L</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -o</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "Proper Fixes.7z"</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> \</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">  "https://drive.usercontent.google.com/download?id=&#x3C;file-id>&#x26;export=download&#x26;confirm=t"</span></span>
+<span class="line"></span></code></pre><p>The file name and size can be checked first with <code>curl -sIL</code> on the same URL; look for <code>content-disposition</code> and <code>content-length</code>.</p>
+<h2 id="scanning-before-install">Scanning before install</h2>
+<p>Every download goes into its own empty folder, outside the game folder, and is scanned after extraction:</p>
+<pre data-lang="bash" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">mkdir</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -p</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ~/Downloads/gta-mods/properfixes</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> &#x26;&#x26; </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">cd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ~/Downloads/gta-mods/properfixes</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">7z</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> x</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -o</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> x</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "Proper Fixes.7z"</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">clamscan</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -r</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --infected</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> x</span></span>
+<span class="line"></span></code></pre><p>Proper Fixes unpacks to 1.5 GB, which takes ClamAV a few minutes. Only after <code>Infected files: 0</code> does anything get copied into <code>modloader/</code>.</p>
+<h2 id="checking-that-it-loaded">Checking that it loaded</h2>
+<p>Without playing, the logs show whether each part started:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th style="text-align:left">Check</th>
+<th style="text-align:left">File</th>
+<th style="text-align:left">Expected line</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">CLEO 5 and game version</td>
+<td style="text-align:left"><code>cleo.log</code></td>
+<td style="text-align:left"><code>CLEO v5.5.1</code>, <code>Started on game of version: SA 1.0 us</code></td>
+</tr>
+<tr>
+<td style="text-align:left">Mod folders</td>
+<td style="text-align:left"><code>modloader/modloader.log</code></td>
+<td style="text-align:left"><code>Scanning files at &quot;modloader\proper fixes\&quot;</code>, <code>Found file ... &quot;ProperFixes.asi&quot; with handler &quot;gta3.std.asi&quot;</code></td>
+</tr>
+<tr>
+<td style="text-align:left">Ignored files</td>
+<td style="text-align:left"><code>modloader/modloader.log</code></td>
+<td style="text-align:left"><code>No handler or callme for file ...</code> is harmless for <code>.url</code> and <code>.txt</code> files</td>
+</tr>
+</tbody>
+</table></div>
+<p>In game, CLEO 5 prints its version in the bottom left of the main menu.</p>
+<h2 id="rollback">Rollback</h2>
+<p>Replaced and removed files go to <code>~/Downloads/gta-mods/_removed/</code>, mirroring their old paths (<code>scripts/</code>, <code>cleo/</code>, <code>modloader/</code>). To undo a mod in <code>modloader/</code>, delete its folder. To undo a plugin, move the old <code>.asi</code> and <code>.ini</code> back into <code>scripts/</code>.</p>
+<h2 id="removed">Removed</h2>
+<ul>
+<li><strong>Loadscreens 4K Definitive</strong> (69 MB): only changes loading screens.</li>
+<li><strong>RemoveLoadingBar</strong> (2012): cosmetic.</li>
+<li><strong>A save game editor</strong> in the game folder: a separate tool, not a mod.</li>
+<li><strong>SA-MP 0.3.7</strong>: multiplayer client, plus its <code>winmm.dll</code>, fonts and <code>SAMP/</code> data. Not used, and the outbound firewall blocks Windows programs anyway.</li>
+<li><strong>CLEO 4.3</strong>, the 2024 SilentPatch and the 2020 WidescreenFix: replaced by current releases.</li>
+</ul>
+<h2 id="left-out">Left out</h2>
+<ul>
+<li><strong>SA_DirectX 2.0, VGSA, ENB presets, Proper Shaders:</strong> large visual change, but low frame rates and stutter on an integrated GPU.</li>
+<li><strong>RTX Remix builds:</strong> need an NVIDIA RTX card.</li>
+<li><strong>Separate HQ Palms and Wind Project:</strong> already inside Proper Fixes 2.x.</li>
+</ul>
+<h2 id="pitfalls">Pitfalls</h2>
+<p><strong>Symptom:</strong> every Proton game sits about 40 seconds on &quot;Launching&quot;, then starts normally.
+<strong>Cause:</strong> an OpenSnitch deny rule matched <code>.exe</code> anywhere in a process command line. <code>umu-run /home/user/Games/game.exe</code> matched, so UMU's request to <code>repo.steampowered.com</code> was silently dropped and it waited through its 5 second timeout and 3 retries. A stuck <code>SYN-SENT</code> socket owned by <code>.umu-run-wrapped</code> in <code>ss -tnp</code> is the giveaway.
+<strong>Fix:</strong> match Wine binaries by path:</p>
+<pre data-lang="nix" class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">operator</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  type</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "regexp"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  operand</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "process.path"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  sensitive</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> false</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  data</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ''/(wine|wine64|wine-preloader|wine64-preloader|wineserver)$''</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span><span style="--shiki-light:#B31D28;--shiki-light-font-style:italic;--shiki-dark:#FDAEB7;--shiki-dark-font-style:italic">;</span></span>
+<span class="line"></span></code></pre><p><strong>Symptom:</strong> the game is cropped when tiled next to other windows.
+<strong>Cause:</strong> in exclusive fullscreen the game holds its window at monitor size; the compositor shows only the part that fits. GTA San Andreas has no windowed mode, and none of the mods above add one.
+<strong>Fix:</strong> none without a windowed-mode plugin. Games that do have a windowed mode resize correctly: Wine resizes the window with the tile and DXVK scales the frame. Need for Speed: Most Wanted gets it from <code>WindowedMode = 3</code> in its WidescreenFix <code>.ini</code>; Unity games from the launch argument <code>-screen-fullscreen 0</code>.</p>
+<p><strong>Symptom:</strong> a mod that ships as a system DLL (<code>dinput8.dll</code>, <code>d3d9.dll</code>, <code>winmm.dll</code>) does nothing.
+<strong>Cause:</strong> Wine prefers its builtin copy of those DLLs over the one in the game folder.
+<strong>Fix:</strong> <code>WINEDLLOVERRIDES=&quot;dinput8=n,b&quot;</code> (or the matching name) in the game's Lutris <code>system.env</code>. <code>vorbisFile.dll</code> needs no override because Wine has no builtin with that name.</p>
+<p><strong>Symptom:</strong> Proper Fixes textures or models look wrong.
+<strong>Cause:</strong> SkyGFX Extended missing, or <code>buildingPipe</code> set to something other than <code>PS2</code>.
+<strong>Fix:</strong> install SkyGFX Extended and keep <code>buildingPipe=PS2</code>.</p>
+<p><strong>Symptom:</strong> crash at load after adding a map mod.
+<strong>Cause:</strong> the mod replaces the game's <code>.ipl</code> or <code>.ide</code> files, which Proper Fixes does not support.
+<strong>Fix:</strong> use a MixMods version of that mod adapted to Proper Fixes, or remove it.</p>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/docs/gaming/wine-proton/nixos-wine-and-proton-mechanics/" class="wikilink">NixOS Wine and Proton Mechanics</a></li>
+<li><a href="/docs/gaming/wine-proton/lutris-integration-and-database-schema/" class="wikilink">Lutris Integration and Database Schema</a></li>
+<li><a href="/docs/gaming/hardware/intel-iris-xe-gaming-and-gamescope-traps/" class="wikilink">Intel Iris Xe Gaming and Gamescope Traps</a></li>
+<li><a href="/blog/why-wine-games-took-a-minute-to-start/" class="wikilink">Why Wine games took a minute to start</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/blog/gta-san-andreas-on-nixos-modded-properly/">GTA San Andreas on NixOS, modded properly</a><p>A 2005 game, a Linux laptop with integrated graphics, and the handful of mods that make it look right without killing the frame rate.</p></div></li><li><span class="stage stage-seedling" title="Seedling"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M12 15c0-2-1.5-4-5-4 0 2.5 1.5 4 5 4z"/></svg></span><div><a href="/docs/gaming/">Linux gaming</a><p>Running Windows games and tools on NixOS with Wine, Proton and Lutris, and the Intel graphics problems that come with it.</p></div></li></ul></section>
+</article><div class="rail"><nav class="tree" aria-label="On this page"><h2>On this page</h2><ol><li class="l2"><a href="#requirements"><svg class="lf" viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8C6 1 17 1 23 8 17 15 6 15 1 8z"/></svg><span>Requirements</span></a></li><li class="l2"><a href="#folder-layout"><svg class="lf" viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8C6 1 17 1 23 8 17 15 6 15 1 8z"/></svg><span>Folder layout</span></a></li><li class="l2"><a href="#load-order"><svg class="lf" viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8C6 1 17 1 23 8 17 15 6 15 1 8z"/></svg><span>Load order</span></a></li><li class="l2"><a href="#installed-mods"><svg class="lf" viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8C6 1 17 1 23 8 17 15 6 15 1 8z"/></svg><span>Installed mods</span></a></li><li class="l3"><a href="#plugins-and-loaders"><svg class="lf" viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8C6 1 17 1 23 8 17 15 6 15 1 8z"/></svg><span>Plugins and loaders</span></a></li><li class="l3"><a href="#visual"><svg class="lf" viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8C6 1 17 1 23 8 17 15 6 15 1 8z"/></svg><span>Visual</span></a></li><li class="l3"><a href="#sound"><svg class="lf" viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8C6 1 17 1 23 8 17 15 6 15 1 8z"/></svg><span>Sound</span></a></li><li class="l2"><a href="#configuration-that-matters"><svg class="lf" viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8C6 1 17 1 23 8 17 15 6 15 1 8z"/></svg><span>Configuration that matters</span></a></li><li class="l2"><a href="#upgrading-cleo-4-to-cleo-5"><svg class="lf" viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8C6 1 17 1 23 8 17 15 6 15 1 8z"/></svg><span>Upgrading CLEO 4 to CLEO 5</span></a></li><li class="l2"><a href="#getting-the-files"><svg class="lf" viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8C6 1 17 1 23 8 17 15 6 15 1 8z"/></svg><span>Getting the files</span></a></li><li class="l2"><a href="#scanning-before-install"><svg class="lf" viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8C6 1 17 1 23 8 17 15 6 15 1 8z"/></svg><span>Scanning before install</span></a></li><li class="l2"><a href="#checking-that-it-loaded"><svg class="lf" viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8C6 1 17 1 23 8 17 15 6 15 1 8z"/></svg><span>Checking that it loaded</span></a></li><li class="l2"><a href="#rollback"><svg class="lf" viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8C6 1 17 1 23 8 17 15 6 15 1 8z"/></svg><span>Rollback</span></a></li><li class="l2"><a href="#removed"><svg class="lf" viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8C6 1 17 1 23 8 17 15 6 15 1 8z"/></svg><span>Removed</span></a></li><li class="l2"><a href="#left-out"><svg class="lf" viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8C6 1 17 1 23 8 17 15 6 15 1 8z"/></svg><span>Left out</span></a></li><li class="l2"><a href="#pitfalls"><svg class="lf" viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8C6 1 17 1 23 8 17 15 6 15 1 8z"/></svg><span>Pitfalls</span></a></li><li class="l2"><a href="#related"><svg class="lf" viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8C6 1 17 1 23 8 17 15 6 15 1 8z"/></svg><span>Related</span></a></li><li class="end" aria-hidden="true"><svg class="bloom" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12.0" cy="6.0" r="4.2"/><circle cx="17.7" cy="10.2" r="4.2"/><circle cx="15.5" cy="16.9" r="4.2"/><circle cx="8.5" cy="16.9" r="4.2"/><circle cx="6.3" cy="10.1" r="4.2"/><circle class="eye" cx="12" cy="12" r="3"/></svg></li></ol></nav><button type="button" class="tree-fab" aria-expanded="false"><svg class="lf" viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8C6 1 17 1 23 8 17 15 6 15 1 8z"/></svg><span>On this page</span></button></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item dest" href="/" aria-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>Garden</span></a><i class="dock-sep"></i><a class="dock-item dest" href="/docs/" aria-label="Docs" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg><span>Docs</span></a><a class="dock-item dest" href="/blog/" aria-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg><span>Blog</span></a><a class="dock-item dest" href="/projects/" aria-label="Projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>Projects</span></a><a class="dock-item dest" href="/map/" aria-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg><span>Map</span></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>

@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NixOS Desktop Incident Log · garden</title>
+<meta name="description" content="All 15 problems from the build in one table, each with its root cause, its fix and a link to the full write-up.">
+<link rel="canonical" href="https://garden.realdhiru.me/projects/nixos-desktop/nixos-desktop-incident-log/">
+<meta property="og:title" content="NixOS Desktop Incident Log">
+<meta property="og:description" content="All 15 problems from the build in one table, each with its root cause, its fix and a link to the full write-up.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://garden.realdhiru.me/projects/nixos-desktop/nixos-desktop-incident-log/">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/mark.svg?v=6" type="image/svg+xml">
+<link rel="icon" href="/icon-32.png?v=6" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=6">
+<meta property="og:image" content="https://garden.realdhiru.me/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" type="application/rss+xml" title="garden" href="/rss.xml">
+<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js");try{var d=document.documentElement,q=location.search.match(/theme=(light|dark)/),t=q?q[1]:localStorage.getItem("theme");if(t)d.dataset.theme=t}catch(e){}</script>
+<script src="/season-pref.js"></script>
+</head>
+<body class="has-vine">
+<header class="top"><a class="brand" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>garden</span></a><a class="home-link" href="https://realdhiru.me">realdhiru.me<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></a></header>
+
+<div class="search" id="search" hidden>
+  <div class="search-box" role="dialog" aria-label="Search">
+    <input id="search-input" type="search" placeholder="Search docs, posts, projects" autocomplete="off" spellcheck="false">
+    <ul id="search-results"></ul>
+    <p class="search-hint"><kbd>↑</kbd><kbd>↓</kbd> to move <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close</p>
+  </div>
+</div>
+<main>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/projects/">Projects</a><i>/</i><a href="/projects/nixos-desktop/">My NixOS Desktop</a><i>/</i><span>NixOS Desktop Incident Log</span></nav>
+<div class="doc has-toc">
+<article data-pagefind-body data-pagefind-meta="section:Projects">
+<header><div class="kicker"><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><span>Budding</span><i>·</i><span>4 min read</span></div><h1>NixOS Desktop Incident Log</h1><p class="lede">All 15 problems from the build in one table, each with its root cause, its fix and a link to the full write-up.</p><div class="meta"><span>Tended 28 Dec 2026</span><span class="tags"><a href="/tags/nixos/">nixos</a><a href="/tags/incident/">incident</a><a href="/tags/post-mortem/">post-mortem</a><a href="/tags/operations/">operations</a></span></div></header>
+<div class="prose"><p>Every problem here was found in the logs first and fixed in the declarative config or the repository, so it stays fixed after a rebuild. They were written up in November 2026. Each row links to the note with the full symptom, cause and fix.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Area</th>
+<th>What happened</th>
+<th>Root cause</th>
+<th>Fix</th>
+<th>Details</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Audio</td>
+<td>Crackling and dropouts under load</td>
+<td>PAM limits refused real-time priority, and ALSA mmap was off</td>
+<td>Declared <code>rtprio</code>, <code>memlock</code> and <code>nice</code> limits, turned mmap back on</td>
+<td><a href="/projects/nixos-desktop/audio-and-bluetooth-problems/" class="wikilink">Audio and Bluetooth Problems</a></td>
+</tr>
+<tr>
+<td>2</td>
+<td>Network</td>
+<td>Tab switch in the Network widget did nothing</td>
+<td>Tab changed a variable without scanning</td>
+<td>Scan on tab switch and open</td>
+<td><a href="/projects/nixos-desktop/quickshell-problems/" class="wikilink">QuickShell Problems</a></td>
+</tr>
+<tr>
+<td>3</td>
+<td>GPU</td>
+<td>Desktop froze and fell into Safe Mode</td>
+<td>Rapid 3K surface allocations filled the GPU render ring</td>
+<td>PSR off for a time, 1.5 s pacing between transitions</td>
+<td><a href="/projects/nixos-desktop/hyprland-and-gpu-problems/" class="wikilink">Hyprland and GPU Problems</a></td>
+</tr>
+<tr>
+<td>4</td>
+<td>Power</td>
+<td>Black screen that ignored input</td>
+<td>Coffee Mode inhibitor plus display-wake options set to false</td>
+<td>Enabled the wake options, bound the power button</td>
+<td><a href="/projects/nixos-desktop/hyprland-and-gpu-problems/" class="wikilink">Hyprland and GPU Problems</a></td>
+</tr>
+<tr>
+<td>5</td>
+<td>Bluetooth</td>
+<td>Earbuds stuck in the mono headset profile</td>
+<td>WirePlumber switched to HFP whenever a mic stream opened</td>
+<td>Disabled the auto-switch, preferred quality</td>
+<td><a href="/projects/nixos-desktop/audio-and-bluetooth-problems/" class="wikilink">Audio and Bluetooth Problems</a></td>
+</tr>
+<tr>
+<td>6</td>
+<td>Layout</td>
+<td>Fullscreen blinked and resizing shrank neighbours</td>
+<td>Two-window zero-sum fractions on a scrolling ribbon</td>
+<td>Independent column scaling, scroll inhibit in fullscreen</td>
+<td><a href="/projects/nixos-desktop/hyprland-and-gpu-problems/" class="wikilink">Hyprland and GPU Problems</a></td>
+</tr>
+<tr>
+<td>7</td>
+<td>Shell</td>
+<td>Several reminder windows, duplicated state</td>
+<td>Separate overlays each kept their own state</td>
+<td>Consolidated overlay state (later retired)</td>
+<td><a href="/projects/nixos-desktop/quickshell-problems/" class="wikilink">QuickShell Problems</a></td>
+</tr>
+<tr>
+<td>8</td>
+<td>Shell</td>
+<td>Duplicate bars and a frozen reload</td>
+<td><code>flock</code> wrapper and a leaked file descriptor</td>
+<td>Direct start, close fd 9, in-process reload</td>
+<td><a href="/projects/nixos-desktop/quickshell-problems/" class="wikilink">QuickShell Problems</a></td>
+</tr>
+<tr>
+<td>9</td>
+<td>Tracker</td>
+<td>Screen-time widget said 93.7 percent Unknown</td>
+<td>The service had no Hyprland variable and parsed an error as data</td>
+<td>Query Hyprland's socket, find the session, never record Unknown</td>
+<td><a href="/projects/nixos-desktop/quickshell-problems/" class="wikilink">QuickShell Problems</a></td>
+</tr>
+<tr>
+<td>10</td>
+<td>Power</td>
+<td>Lag on battery at 18 to 22 W</td>
+<td>Power policy with turbo off, wrong <code>PATH</code> (no hardware video decode), debug logging, a polling timer</td>
+<td><code>balance_power</code> with turbo, fixed <code>PATH</code>, removed the rest. Draw fell to about 13 W</td>
+<td><a href="/projects/nixos-desktop/power-and-battery-tuning/" class="wikilink">Power and Battery Tuning</a></td>
+</tr>
+<tr>
+<td>11</td>
+<td>Lockscreen</td>
+<td>Every password rejected, picker stuttered</td>
+<td>No PAM service for <code>hyprlock</code>, JavaScript sorting on the UI thread</td>
+<td>Declared the PAM service, pre-sorted in awk</td>
+<td><a href="/projects/nixos-desktop/lockscreen-wallpaper-picker-and-qt-theming/" class="wikilink">Lockscreen, Wallpaper Picker and Qt Theming</a></td>
+</tr>
+<tr>
+<td>12</td>
+<td>Compositor</td>
+<td>Layout error toast, light dialogs in a dark desktop</td>
+<td>A layout message went to the wrong workspace, <code>kdeglobals</code> had no colour tables</td>
+<td>Context guard, full Breeze Dark scheme</td>
+<td><a href="/projects/nixos-desktop/hyprland-and-gpu-problems/" class="wikilink">Hyprland and GPU Problems</a></td>
+</tr>
+<tr>
+<td>13</td>
+<td>Layout</td>
+<td>Window dragged under the sidebar</td>
+<td>Tape offset had no lower bound, and the first fix used an invalid command</td>
+<td>Snap on release, reciprocal resizing</td>
+<td><a href="/projects/nixos-desktop/hyprland-and-gpu-problems/" class="wikilink">Hyprland and GPU Problems</a></td>
+</tr>
+<tr>
+<td>14</td>
+<td>Layout</td>
+<td>Windows stuck, borders invisible on black</td>
+<td><code>move col 0</code> moves a window and does not scroll the camera, no border in solid mode</td>
+<td>Viewport commands, 1 px hairline in solid mode</td>
+<td><a href="/projects/nixos-desktop/hyprland-and-gpu-problems/" class="wikilink">Hyprland and GPU Problems</a></td>
+</tr>
+<tr>
+<td>15</td>
+<td>Startup</td>
+<td>Spotify and Wine games took 20 to 70 s to start</td>
+<td>Missing Wayland flags, an unpinned Proton, locale generation, menu builder</td>
+<td>Pinned runner, Ozone flags, <code>C.UTF-8</code>, overrides</td>
+<td><a href="/projects/nixos-desktop/gaming-and-spotify-startup-stalls/" class="wikilink">Gaming and Spotify Startup Stalls</a></td>
+</tr>
+<tr>
+<td>16</td>
+<td>Shell</td>
+<td>System monitor stuck at 0% CPU and 0 B/s network</td>
+<td><code>/proc/stat</code> gained <code>guest</code>/<code>guest_nice</code> fields, corrupting cache field count</td>
+<td>Discard trailing fields in <code>sys_fetcher.sh</code></td>
+<td><a href="/projects/nixos-desktop/quickshell-problems/" class="wikilink">QuickShell Problems</a></td>
+</tr>
+<tr>
+<td>17</td>
+<td>Shell</td>
+<td>Closing a popup snapped back to the previous workspace</td>
+<td><code>WlrKeyboardFocus.Exclusive</code> + <code>HyprlandFocusGrab</code> restored pre-grab focus</td>
+<td>Switch <code>Main.qml</code> to <code>WlrKeyboardFocus.OnDemand</code></td>
+<td><a href="/projects/nixos-desktop/quickshell-problems/" class="wikilink">QuickShell Problems</a></td>
+</tr>
+<tr>
+<td>18</td>
+<td>Theme</td>
+<td>Transparency toggle froze solid mode and neutral colors</td>
+<td><code>wallust</code> exited 1 on pure-black wallpaper before <code>theme.sh publish</code> ran</td>
+<td>Always publish surfaces on failure, run <code>publish</code> synchronously in <code>mode_ctl.sh</code></td>
+<td><a href="/blog/when-a-pure-black-wallpaper-broke-my-transparency-toggle/" class="wikilink">When a pure-black wallpaper broke my transparency toggle</a></td>
+</tr>
+<tr>
+<td>19</td>
+<td>Display</td>
+<td><code>Boost</code> and <code>Contrast</code> at 100% left the screen unchanged</td>
+<td>Both fed opposite signs into one <code>pow()</code> exponent</td>
+<td>Replace with bipolar Rec.709 <code>Shadows</code>/<code>Midtones</code>/<code>Highlights</code></td>
+<td>—</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="patterns-that-repeat">Patterns that repeat</h2>
+<ul>
+<li><strong>Defaults hide cost.</strong> A floating runner name, a debug flag or a timer each did work nobody asked for.</li>
+<li><strong>A command can look like another one.</strong> <code>move col 0</code> and <code>layoutmsg</code> caused two separate incidents.</li>
+<li><strong>A fix that hides the error is not a fix.</strong> Recording <code>Unknown</code> kept the widget alive and the data wrong.</li>
+<li><strong>State outside the config is the weak point.</strong> Live-linked files are not covered by a rollback. See <a href="/projects/nixos-desktop/how-the-config-is-organised/" class="wikilink">How the Config Is Organised</a>.</li>
+</ul>
+<h2 id="related">Related</h2>
+<ul>
+<li><a href="/projects/nixos-desktop/nixos-desktop-runbook/" class="wikilink">NixOS Desktop Runbook</a></li>
+<li><a href="/projects/nixos-desktop/" class="wikilink">My NixOS Desktop</a></li>
+</ul>
+</div>
+<section class="backlinks"><h2>More like this</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/fray/distribution-media-downloader-and-architecture-decisions/">Distribution, Media Downloader, and Architecture Decisions</a><p>How fray manages its own yt-dlp, packages for NixOS, builds on three operating systems and handles licences.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/nixos-desktop/nixos-desktop-build-timeline/">NixOS Desktop Build Timeline</a><p>Month by month, how the desktop grew from a bare flake in June to version 3 in December.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/nixos-desktop/nixos-desktop-design-decisions/">NixOS Desktop Design Decisions</a><p>What I chose, what I rejected and why, grouped by area. Each line comes from the repository's decision log.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/nixos-desktop/nixos-desktop-questions-and-answers/">NixOS Desktop Questions and Answers</a><p>Direct answers to the questions I get about this setup and the ones I asked myself while building it.</p></div></li></ul></section><section class="backlinks"><h2>Linked from</h2><ul class="entries"><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/nixos-desktop/">My NixOS Desktop</a><p>How I built a personal NixOS desktop on Hyprland and QuickShell, what broke along the way and why each choice was made.</p></div></li><li><span class="stage stage-budding" title="Budding"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9"/><path d="M12 16c-4 0-6-2-6-5 3 0 6 1 6 5z"/><path d="M12 13c0-3 2-5 6-5 0 3-2 5-6 5z"/><circle cx="12" cy="5.5" r="2.5"/></svg></span><div><a href="/projects/nixos-desktop/nixos-desktop-runbook/">NixOS Desktop Runbook</a><p>Short procedures for changing, checking, rolling back and releasing the desktop, plus a first check for each common symptom.</p></div></li><li><span class="stage stage-seedling" title="Seedling"><svg class="stage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21v-9"/><path d="M12 12c0-3 2-5 6-5 0 3-2 5-6 5z"/><path d="M12 15c0-2-1.5-4-5-4 0 2.5 1.5 4 5 4z"/></svg></span><div><a href="/blog/when-a-pure-black-wallpaper-broke-my-transparency-toggle/">When a pure-black wallpaper broke my transparency toggle</a><p>How a wallpaper color extractor exiting with status 1 silently froze surface opacity and theme colors out of sync with mode state.</p></div></li></ul></section>
+</article><div class="rail"><nav class="tree" aria-label="On this page"><h2>On this page</h2><ol><li class="l2"><a href="#patterns-that-repeat"><svg class="lf" viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8C6 1 17 1 23 8 17 15 6 15 1 8z"/></svg><span>Patterns that repeat</span></a></li><li class="l2"><a href="#related"><svg class="lf" viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8C6 1 17 1 23 8 17 15 6 15 1 8z"/></svg><span>Related</span></a></li><li class="end" aria-hidden="true"><svg class="bloom" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12.0" cy="6.0" r="4.2"/><circle cx="17.7" cy="10.2" r="4.2"/><circle cx="15.5" cy="16.9" r="4.2"/><circle cx="8.5" cy="16.9" r="4.2"/><circle cx="6.3" cy="10.1" r="4.2"/><circle class="eye" cx="12" cy="12" r="3"/></svg></li></ol></nav><button type="button" class="tree-fab" aria-expanded="false"><svg class="lf" viewBox="0 0 24 16" aria-hidden="true"><path d="M1 8C6 1 17 1 23 8 17 15 6 15 1 8z"/></svg><span>On this page</span></button></div></div>
+</main>
+<footer class="ground"><canvas class="scene" data-mode="ground" aria-hidden="true"></canvas><div class="foot"><span>Dhirendra Prajapati</span><a href="/rss.xml">RSS</a><a href="/tags/">Tags</a><a href="/map/">Map</a><a href="https://realdhiru.me">realdhiru.me</a><button type="button" data-help>Shortcuts</button></div></footer>
+<nav class="dock" aria-label="Primary"><a class="dock-item dest" href="/" aria-label="Garden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2z"/></svg><span>Garden</span></a><i class="dock-sep"></i><a class="dock-item dest" href="/docs/" aria-label="Docs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg><span>Docs</span></a><a class="dock-item dest" href="/blog/" aria-label="Blog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg><span>Blog</span></a><a class="dock-item dest" href="/projects/" aria-label="Projects" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>Projects</span></a><a class="dock-item dest" href="/map/" aria-label="Map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/></svg><span>Map</span></a><i class="dock-sep"></i><button type="button" class="dock-item" id="search-open" aria-label="Search" data-label="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button><button type="button" class="dock-item" id="season" aria-label="Season" data-label="Season"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg></button><button type="button" class="dock-item" id="theme" aria-label="Theme" data-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12v12z"/></svg></button></nav>
+<div class="keys" id="keys" hidden><div class="keys-box" role="dialog" aria-label="Keyboard shortcuts"><h2>Shortcuts</h2><dl><dt><kbd>/</kbd> or <kbd>Ctrl K</kbd></dt><dd>Search</dd><dt><kbd>r</kbd></dt><dd>Wander to a random page</dd><dt><kbd>m</kbd></dt><dd>Open the map</dd><dt><kbd>s</kbd></dt><dd>Change season</dd><dt><kbd>t</kbd></dt><dd>Light or dark</dd></dl></div></div>
+<script src="/scene.js" defer></script>
+<script src="/garden.js" defer></script>
+
+</body>
+</html>
